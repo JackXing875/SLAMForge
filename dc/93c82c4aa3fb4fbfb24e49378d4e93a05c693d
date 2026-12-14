@@ -1,0 +1,24 @@
+tests/python/test_trajectory_io.py
+  s_c8f150ae7ae9d2::t_c36edde8ac31ca 3-4,15,18-20,26-30,121-165
+  s_c8f150ae7ae9d2::t_ea869a1e3d7773 166
+tools/trajectory_io.py
+  s_c8f150ae7ae9d2::t_5e39a361af8ab0 405-411,417
+  s_c8f150ae7ae9d2::t_403ea0a4557298 158-162,171-172,176-221,293-298,328,390-401,403-404,412,415-416,418-486
+  s_c8f150ae7ae9d2::t_2ae1c153e0c3d4 402,413-414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dc93c82c4aa3fb4fbfb24e49378d4e93a05c693d",
+  "prompts": {},
+  "sessions": {
+    "s_c8f150ae7ae9d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "56fcab0f-fd11-431b-8947-8dbea7b5595f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Schrieffer <xjack875@gmail.com>"
+    }
+  }
+}
