@@ -49,6 +49,7 @@ sequence, and offline runs are about 12% faster.
 - Trajectory evaluation pairs each pose with its nearest ground-truth sample, as TUM's
   `associate.py` does, instead of the first sample within the time tolerance.
 - The CLI's run summary includes the run time.
+- CI also runs on pull requests into branches other than `main`, such as stacked pull requests.
 - The Docker image is a multi-stage build on distribution packages.
 
 ### Removed

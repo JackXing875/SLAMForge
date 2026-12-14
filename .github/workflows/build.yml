@@ -6,8 +6,8 @@ on:
     paths-ignore:
       - 'docs/**'
       - '*.md'
+  # Every pull request, including those stacked on another branch.
   pull_request:
-    branches: [main]
 
 jobs:
   build:
