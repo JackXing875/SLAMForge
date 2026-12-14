@@ -1,0 +1,23 @@
+.github/workflows/build.yml
+  s_c8f150ae7ae9d2::t_6e6db89df04c9f 154-185
+apps/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_005cb0c35211f7 124-131
+apps/slamforge_ros_node.cpp
+  s_c8f150ae7ae9d2::t_b70dd88c4d4d09 18-19,21-23,35,146,167,215,252-255,263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "73392bae2910ce2d0dc7c11c87b44938c6b37fb4",
+  "prompts": {},
+  "sessions": {
+    "s_c8f150ae7ae9d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "56fcab0f-fd11-431b-8947-8dbea7b5595f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Schrieffer <xjack875@gmail.com>"
+    }
+  }
+}
