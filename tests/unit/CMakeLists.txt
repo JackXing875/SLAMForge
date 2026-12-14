@@ -8,6 +8,8 @@ set(UNIT_TEST_SOURCES
     test_triangulation.cpp
     test_config.cpp
     test_feature_grid.cpp
+    test_orb_extractor.cpp
+    test_trajectory_writer.cpp
     test_frame.cpp
     test_map.cpp
     test_map_export.cpp
@@ -18,6 +20,7 @@ set(UNIT_TEST_SOURCES
     test_local_mapper.cpp
     test_dense_mapper.cpp
     test_loop_closing.cpp
+    test_system.cpp
 )
 
 foreach(test_src ${UNIT_TEST_SOURCES})

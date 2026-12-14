@@ -1,90 +1,117 @@
-# SLAMForge Quick Start Guide
+# SLAMForge Quick Start
 
-Get SLAMForge running on your own images in 5 minutes.
+From a clean machine to an evaluated trajectory. For a no-build option, use the
+[desktop application](desktop.md).
 
-## Prerequisites
+## 1. Build
 
-- **Docker** (recommended) — zero host dependencies
-- **Or**: Ubuntu 22.04+ with build tools
-
-## Option 1: Docker (Recommended)
+### Native (Ubuntu 22.04 / 24.04)
 
 ```bash
-# 1. Clone and build
+sudo apt-get install -y build-essential cmake \
+    libopencv-dev libeigen3-dev libceres-dev libyaml-cpp-dev
+
 git clone https://github.com/JackXing875/SLAMForge.git && cd SLAMForge
-docker build -t slamforge -f docker/Dockerfile .
-
-# 2. Run on your images
-docker run --rm -v /path/to/images:/images -v $PWD/output:/output \
-    slamforge run --config /opt/slamforge/config/kitti.yaml \
-    --input /images --output /output/traj.txt --verbose
-
-# 3. Evaluate against ground truth
-python3 tools/evaluate_ate.py output/traj.txt /path/to/groundtruth.txt --plot
-```
-
-## Option 2: Native Build (Ubuntu 22.04)
-
-```bash
-# 1. Install system dependencies
-sudo apt-get install -y build-essential cmake libopencv-dev libeigen3-dev \
-    libspdlog-dev libyaml-cpp-dev libceres-dev
-
-# 2. (Optional) Install Sophus
-git clone https://github.com/strasdat/Sophus.git && cd Sophus
-cmake -B build && cmake --build build && sudo cmake --install build
-
-# 3. Build SLAMForge
-cd SLAMForge
 cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(nproc)
-
-# 4. Run
-./build/apps/slamforge_cli run --config config/kitti.yaml \
-    --input /path/to/images --output traj.txt
-
-# Supply timestamps for TUM/EuRoC-style image sequences when available
-./build/apps/slamforge_cli run --config config/euroc.yaml \
-    --input /path/to/images --timestamps /path/to/timestamps.txt --output traj.txt
+cmake --build build -j"$(nproc)"
 ```
 
-## Prepare Your Data
+Useful options: `-DSLAMFORGE_BUILD_TESTS=ON` (unit tests), `-DSLAMFORGE_BUILD_PYBIND=ON` (Python
+module, also needs `python3-dev`), `-DSLAMFORGE_BUILD_ROS2=ON` (ROS 2 node).
 
-### From a video file
+### Docker
+
 ```bash
-# Extract frames at 10 FPS
-mkdir -p images
-ffmpeg -i video.mp4 -r 10 images/%06d.png
+docker build -t slamforge -f docker/Dockerfile .
+docker run --rm -v "$PWD/data:/data" slamforge run \
+    --config /usr/local/share/slamforge/config/kitti.yaml \
+    --input /data/images --output /data/trajectory.txt
 ```
 
-### From a KITTI sequence
-Download any sequence from the [KITTI odometry benchmark](https://www.cit.tu-berlin.de/odom/). The image directory is `{sequence}/image_0/`.
+### Python
 
-### Required camera calibration
-You need a YAML config with your camera intrinsics. Start from `config/kitti.yaml` and edit the values:
+```bash
+pip install ./pybind
+python3 -c "import slamforge; print(slamforge.__version__)"
+```
+
+## 2. Get data
+
+SLAMForge needs a monocular image sequence (or a video) and the intrinsics of the camera that
+recorded it.
+
+| Dataset | Images | Preset |
+| ------- | ------ | ------ |
+| [EuRoC MAV](https://projects.asl.ethz.ch/datasets/doku.php?id=kmavvisualinertialdatasets) | `mav0/cam0/data/`, timestamps in `mav0/cam0/data.csv` | `config/euroc.yaml` |
+| [KITTI odometry](https://www.cvlibs.net/datasets/kitti/eval_odometry.php) | `sequences/XX/image_0/` | `config/kitti.yaml` |
+| [TUM monoVO](https://cvg.cit.tum.de/data/datasets/mono-dataset) | rectified images | `config/tum_mono_sequence01_rectified.yaml` |
+
+For your own camera, copy `config/default.yaml` and replace the camera block with your
+calibration (for example from OpenCV's `calibrateCamera` or Kalibr):
 
 ```yaml
 camera:
   width: 1920
   height: 1080
-  fx: 1000.0   # your focal length
+  fx: 1000.0
   fy: 1000.0
-  cx: 960.0    # principal point (width/2)
-  cy: 540.0    # principal point (height/2)
+  cx: 960.0
+  cy: 540.0
+  k1: 0.0   # radial-tangential distortion
+  k2: 0.0
+  p1: 0.0
+  p2: 0.0
+  k3: 0.0
 ```
 
-## Evaluate Results
+A video can be passed directly with `--input video.mp4`; `--fps` sets the timestamps of image
+directories that come without a timestamp file.
+
+## 3. Run
 
 ```bash
-# Absolute Trajectory Error
-python3 tools/evaluate_ate.py output/traj.txt groundtruth.txt --format tum --plot
-
-# Relative Pose Error
-python3 tools/evaluate_rpe.py output/traj.txt groundtruth.txt --delta 1 --format tum
+./build/apps/slamforge_cli run --config config/euroc.yaml \
+    --input /data/MH_01_easy/mav0/cam0/data \
+    --timestamps /data/MH_01_easy/mav0/cam0/data.csv \
+    --output trajectory.txt --map-output sparse_map.ply
 ```
 
-## What Next?
+The trajectory is written in the format named by `output_format` in the YAML file (TUM by
+default); `--output-format tum|kitti|euroc` overrides it. `sparse_map.ply` opens in MeshLab,
+CloudCompare or Open3D.
 
-- [Tuning Guide](tuning_guide.md) — adjust parameters for your camera/scene
-- [Architecture](architecture.md) — understand the system design
-- [Python API](../pybind/) — use SLAMForge from Python
+From Python:
+
+```python
+import cv2
+import slamforge
+
+cfg = slamforge.SystemConfig.load_from_yaml("config/euroc.yaml")
+with slamforge.System(cfg) as slam:
+    for timestamp, path in images:
+        slam.track_monocular(cv2.imread(path), timestamp)
+slam.save_trajectory("trajectory.txt", "tum")
+slam.save_map("sparse_map.ply")
+```
+
+## 4. Evaluate
+
+```bash
+# Absolute trajectory error after Sim(3) alignment (monocular scale is arbitrary)
+python3 tools/evaluate_ate.py trajectory.txt groundtruth.txt --format tum --plot
+
+# Relative pose error
+python3 tools/evaluate_rpe.py trajectory.txt groundtruth.txt --delta 1 --format tum
+
+# Plot the trajectory against ground truth
+python3 tools/plot_trajectory.py trajectory.txt --groundtruth groundtruth.txt
+```
+
+EuRoC ground truth (`mav0/state_groundtruth_estimate0/data.csv`) can be read with
+`--groundtruth-format euroc`.
+
+## Next steps
+
+- [Tuning guide](tuning_guide.md): adapt the parameters to your camera and scene
+- [Architecture](architecture.md): how the pipeline works
+- [Python bindings](../pybind/README.md)

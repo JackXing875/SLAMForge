@@ -21,17 +21,17 @@ class MapPoint;
 /// @brief Thread-safe container holding all MapPoints and KeyFrames.
 ///
 /// Uses a graph transaction lock for coherent keyframe/landmark updates plus
-/// a std::shared_mutex for the owning collections.  The Tracker, LocalMapper,
-/// LoopClosing, and GlobalBA workers access the map concurrently.
+/// a std::shared_mutex for the owning collections.  The Tracker, LocalMapper
+/// and LoopClosing workers access the map concurrently.
 class Map {
 public:
     /// @brief Exclusive guard for a coherent map-graph transaction.
     ///
     /// The container mutex protects only the keyframe/map-point collections;
     /// poses, feature associations, and graph edges live in the objects those
-    /// collections own.  Tracker, LocalMapper, LoopClosing, and GlobalBA take
-    /// this guard around their graph-level operations so loop correction and
-    /// BA cannot race on those object fields.  It is recursive to allow the
+    /// collections own.  Tracker, LocalMapper and LoopClosing take this guard
+    /// around their graph-level operations so loop correction and BA cannot
+    /// race on those object fields.  It is recursive to allow the
     /// guarded workflows to call the regular Map accessors safely.
     using GraphLock = std::unique_lock<std::recursive_mutex>;
 

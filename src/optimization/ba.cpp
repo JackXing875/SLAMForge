@@ -4,8 +4,6 @@
 
 #include "slamforge/optimization/ba.h"
 
-#ifdef SLAMFORGE_HAS_CERES
-
 #include <ceres/ceres.h>
 #include <ceres/rotation.h>
 
@@ -284,8 +282,8 @@ int LocalBundleAdjuster::Optimize(std::vector<KeyFrame*>& local_kfs,
             if (idx >= static_cast<int>(kps.size()))
                 continue;
 
-            double obs_x = kps[static_cast<size_t>(idx)].pt.x;
-            double obs_y = kps[static_cast<size_t>(idx)].pt.y;
+            const auto obs_x = static_cast<double>(kps[static_cast<size_t>(idx)].pt.x);
+            const auto obs_y = static_cast<double>(kps[static_cast<size_t>(idx)].pt.y);
             if (!std::isfinite(obs_x) || !std::isfinite(obs_y)) {
                 continue;
             }
@@ -461,25 +459,3 @@ int LocalBundleAdjuster::Optimize(std::vector<KeyFrame*>& local_kfs,
 }
 
 }  // namespace slamforge::optimization
-
-#else  // !SLAMFORGE_HAS_CERES
-
-// Stub when Ceres is unavailable
-#include "slamforge/core/keyframe.h"
-#include "slamforge/core/map_point.h"
-
-namespace slamforge::optimization {
-
-LocalBundleAdjuster::LocalBundleAdjuster(const Camera& camera) : camera_(camera) {}
-
-LocalBundleAdjuster::LocalBundleAdjuster(const Camera& camera, const BAOptions& opts)
-    : camera_(camera), opts_(opts) {}
-
-int LocalBundleAdjuster::Optimize(std::vector<KeyFrame*>&, std::vector<KeyFrame*>&,
-                                  std::vector<MapPoint*>&) {
-    return 0;
-}
-
-}  // namespace slamforge::optimization
-
-#endif  // SLAMFORGE_HAS_CERES

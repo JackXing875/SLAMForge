@@ -32,13 +32,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Use Canonical package mirrors
+        run: |
+          printf '%s\t%s\n' \
+            'https://archive.ubuntu.com/ubuntu/' 'priority:1' \
+            'https://security.ubuntu.com/ubuntu/' 'priority:2' \
+            | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+
       - name: Install dependencies
         run: |
-          sudo apt-get update
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y \
             build-essential cmake clang-tidy \
             libgl1-mesa-dev \
-            libopencv-dev libeigen3-dev libspdlog-dev libyaml-cpp-dev \
+            libceres-dev libeigen3-dev libopencv-dev libunwind-dev libyaml-cpp-dev \
             qt6-base-dev
 
       - name: Generate compile_commands.json
@@ -47,10 +54,7 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DSLAMFORGE_BUILD_TESTS=ON \
             -DSLAMFORGE_BUILD_APPS=ON \
-            -DSLAMFORGE_BUILD_DESKTOP=ON \
-            -DSLAMFORGE_ENABLE_SOPHUS=OFF \
-            -DSLAMFORGE_ENABLE_CERES=OFF \
-            -DSLAMFORGE_ENABLE_G2O=OFF
+            -DSLAMFORGE_BUILD_DESKTOP=ON
 
       - name: Run clang-tidy
         run: |

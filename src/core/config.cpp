@@ -4,12 +4,7 @@
 
 #include "slamforge/core/config.h"
 
-#include <fstream>
-#include <sstream>
-
-#ifdef SLAMFORGE_HAS_YAML_CPP
 #include <yaml-cpp/yaml.h>
-#endif
 
 namespace slamforge {
 
@@ -51,24 +46,16 @@ SystemConfig SystemConfig::Default() {
     cfg.dense_mapping.max_output_points = 750000;
 
     cfg.loop_closing.enabled = false;
-    cfg.loop_closing.min_similarity_score = 0.3;
-    cfg.loop_closing.fallback_min_match_ratio = 0.03;
+    cfg.loop_closing.min_match_ratio = 0.03;
     cfg.loop_closing.min_consecutive_loops = 3;
     cfg.loop_closing.min_frame_separation = 500;
-    cfg.loop_closing.pose_graph_iterations = 20;
-    cfg.loop_closing.global_ba_iterations = 20;
-    cfg.loop_closing.enable_global_ba = true;
 
-    cfg.enable_viewer = true;
-    cfg.enable_logging = true;
-    cfg.log_level = 2;
     cfg.output_format = "tum";
 
     return cfg;
 }
 
 std::optional<SystemConfig> SystemConfig::LoadFromYAML(const std::string& path) {
-#ifdef SLAMFORGE_HAS_YAML_CPP
     try {
         YAML::Node root = YAML::LoadFile(path);
         SystemConfig cfg = Default();
@@ -151,54 +138,26 @@ std::optional<SystemConfig> SystemConfig::LoadFromYAML(const std::string& path) 
         if (root["loop_closing"]) {
             auto lc = root["loop_closing"];
             cfg.loop_closing.enabled = lc["enabled"].as<bool>(cfg.loop_closing.enabled);
-            cfg.loop_closing.min_similarity_score =
-                lc["min_similarity_score"].as<double>(cfg.loop_closing.min_similarity_score);
-            cfg.loop_closing.fallback_min_match_ratio = lc["fallback_min_match_ratio"].as<double>(
-                cfg.loop_closing.fallback_min_match_ratio);
+            // `fallback_min_match_ratio` is the deprecated name of `min_match_ratio`.
+            cfg.loop_closing.min_match_ratio =
+                lc["fallback_min_match_ratio"].as<double>(cfg.loop_closing.min_match_ratio);
+            cfg.loop_closing.min_match_ratio =
+                lc["min_match_ratio"].as<double>(cfg.loop_closing.min_match_ratio);
             cfg.loop_closing.min_consecutive_loops =
                 lc["min_consecutive_loops"].as<int>(cfg.loop_closing.min_consecutive_loops);
             cfg.loop_closing.min_frame_separation =
                 lc["min_frame_separation"].as<int>(cfg.loop_closing.min_frame_separation);
-            if (lc["vocab_path"]) {
-                cfg.loop_closing.vocab_path = lc["vocab_path"].as<std::string>();
-            }
-            cfg.loop_closing.pose_graph_iterations =
-                lc["pose_graph_iterations"].as<int>(cfg.loop_closing.pose_graph_iterations);
-            cfg.loop_closing.global_ba_iterations =
-                lc["global_ba_iterations"].as<int>(cfg.loop_closing.global_ba_iterations);
-            cfg.loop_closing.enable_global_ba =
-                lc["enable_global_ba"].as<bool>(cfg.loop_closing.enable_global_ba);
         }
 
         // ── General ───────────────────────────────────────────────────────
-        if (root["output_trajectory"]) {
-            cfg.output_trajectory = root["output_trajectory"].as<std::string>();
-        }
         if (root["output_format"]) {
             cfg.output_format = root["output_format"].as<std::string>();
         }
-        if (root["input_video"]) {
-            cfg.input_video = root["input_video"].as<std::string>();
-        }
-        if (root["enable_viewer"]) {
-            cfg.enable_viewer = root["enable_viewer"].as<bool>(cfg.enable_viewer);
-        }
-        if (root["enable_logging"]) {
-            cfg.enable_logging = root["enable_logging"].as<bool>(cfg.enable_logging);
-        }
-        if (root["log_level"]) {
-            cfg.log_level = root["log_level"].as<int>(cfg.log_level);
-        }
 
         return cfg;
-    } catch (const YAML::Exception& e) {
-        // Config load failed — caller should handle
+    } catch (const YAML::Exception&) {
         return std::nullopt;
     }
-#else
-    (void)path;
-    return Default();
-#endif
 }
 
 }  // namespace slamforge

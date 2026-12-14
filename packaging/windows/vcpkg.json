@@ -14,7 +14,6 @@
         "png"
       ]
     },
-    "spdlog",
     "yaml-cpp"
   ],
   "overrides": [

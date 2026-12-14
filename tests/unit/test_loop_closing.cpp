@@ -15,7 +15,6 @@
 #include "slamforge/core/map_point.h"
 #include "slamforge/features/orb_extractor.h"
 #include "slamforge/loop_closing/corrector.h"
-#include "slamforge/loop_closing/global_ba.h"
 #include "slamforge/loop_closing/loop_closing.h"
 #include "slamforge/mapping/local_mapper.h"
 
@@ -23,8 +22,7 @@ namespace slamforge {
 namespace {
 
 Camera MakeCamera() {
-    Camera::CameraParams params{500.0, 500.0, 320.0, 240.0, 0.0, 0.0, 0.0, 0.0, 0.0, 640, 480};
-    return Camera::FromParams(params);
+    return Camera(500.0, 500.0, 320.0, 240.0, 640, 480);
 }
 
 std::shared_ptr<KeyFrame> MakeKeyFrame(const Camera& camera, features::OrbExtractor& extractor) {
@@ -42,7 +40,7 @@ TEST(LoopClosingTest, QueuesKeyframesAndCanRestartAfterStop) {
     const Camera camera = MakeCamera();
     Map map;
 
-    features::OrbExtractor::Options extractor_options;
+    OrbConfig extractor_options;
     extractor_options.num_features = 200;
     features::OrbExtractor extractor(extractor_options);
 
@@ -50,18 +48,11 @@ TEST(LoopClosingTest, QueuesKeyframesAndCanRestartAfterStop) {
     map.AddKeyFrame(keyframe);
 
     LoopClosingConfig config;
-    config.min_similarity_score = 0.71;
     config.min_consecutive_loops = 2;
-    config.pose_graph_iterations = 7;
-    config.enable_global_ba = false;
 
     loop_closing::LoopClosing loop_closing(map, camera, config);
     EXPECT_FALSE(loop_closing.IsRunning());
     EXPECT_FALSE(loop_closing.IsFinished());
-    EXPECT_FALSE(loop_closing.LoadVocabulary(""));
-    EXPECT_DOUBLE_EQ(loop_closing.DetectorSettings().min_score, config.min_similarity_score);
-    EXPECT_EQ(loop_closing.DetectorSettings().min_consecutive, config.min_consecutive_loops);
-    EXPECT_EQ(loop_closing.PoseGraphSettings().max_iterations, config.pose_graph_iterations);
 
     loop_closing.InsertKeyFrame(keyframe);
     EXPECT_EQ(loop_closing.QueueSize(), 1);
@@ -82,16 +73,15 @@ TEST(LoopClosingTest, QueuesKeyframesAndCanRestartAfterStop) {
 TEST(LoopClosingTest, MapperAndLoopWorkerSerializeSharedGraphAccess) {
     const Camera camera = MakeCamera();
     Map map;
-    features::OrbExtractor::Options extractor_options;
+    OrbConfig extractor_options;
     extractor_options.num_features = 200;
     features::OrbExtractor extractor(extractor_options);
     auto keyframe = MakeKeyFrame(camera, extractor);
     map.AddKeyFrame(keyframe);
 
     MappingConfig mapping_config;
-    mapping::LocalMapper mapper(map, camera, mapping_config, extractor);
+    mapping::LocalMapper mapper(map, camera, mapping_config);
     LoopClosingConfig loop_config;
-    loop_config.enable_global_ba = false;
     loop_closing::LoopClosing loop_closing(map, camera, loop_config);
 
     mapper.Start();
@@ -111,33 +101,9 @@ TEST(LoopClosingTest, MapperAndLoopWorkerSerializeSharedGraphAccess) {
     EXPECT_EQ(mapper.QueueSize(), 0);
 }
 
-TEST(GlobalBundleAdjusterTest, StopAndRestartAreSafe) {
-    const Camera camera = MakeCamera();
-    Map map;
-    loop_closing::GlobalBundleAdjuster adjuster;
-    loop_closing::GlobalBAConfig config;
-    config.max_iterations = 1;
-
-    EXPECT_FALSE(adjuster.IsRunning());
-    EXPECT_FALSE(adjuster.IsFinished());
-    EXPECT_NO_THROW(adjuster.Stop());
-
-    // An empty map makes Ceres return immediately when available; this test
-    // also covers the no-Ceres implementation used by the lightweight CI.
-    EXPECT_NO_THROW(adjuster.Start(map, camera, config));
-    EXPECT_NO_THROW(adjuster.Stop());
-    EXPECT_FALSE(adjuster.IsRunning());
-    EXPECT_TRUE(adjuster.IsFinished());
-
-    EXPECT_NO_THROW(adjuster.Start(map, camera, config));
-    EXPECT_NO_THROW(adjuster.Stop());
-    EXPECT_FALSE(adjuster.IsRunning());
-    EXPECT_TRUE(adjuster.IsFinished());
-}
-
 TEST(LoopCorrectorTest, DistributesWorldCoordinateCorrectionOverTemporalPath) {
     const Camera camera = MakeCamera();
-    features::OrbExtractor::Options extractor_options;
+    OrbConfig extractor_options;
     extractor_options.num_features = 200;
     features::OrbExtractor extractor(extractor_options);
     Map map;
@@ -162,7 +128,7 @@ TEST(LoopCorrectorTest, DistributesWorldCoordinateCorrectionOverTemporalPath) {
     geometry::Sim3 correction;
     correction.t = Vec3(-2.0, 0.0, 0.0);
     loop_closing::LoopCorrector corrector;
-    corrector.CorrectLoop(current, matched, correction, {}, {}, {}, map);
+    corrector.CorrectLoop(current, matched, correction, {}, {}, map);
 
     // The old end point at world x=2 receives the full -2 correction.  The
     // middle receives half, while the matched anchor remains fixed.
@@ -201,7 +167,7 @@ TEST(LoopCorrectorTest, KeepsMatchedNeighborhoodFixedBeforeSmoothCorrection) {
 
 TEST(LoopCorrectorTest, FusionRedirectsEveryKeyFrameToSurvivingPoint) {
     const Camera camera = MakeCamera();
-    features::OrbExtractor::Options extractor_options;
+    OrbConfig extractor_options;
     extractor_options.num_features = 200;
     features::OrbExtractor extractor(extractor_options);
     Map map;
@@ -233,7 +199,7 @@ TEST(LoopCorrectorTest, FusionRedirectsEveryKeyFrameToSurvivingPoint) {
     unrelated->SetMapPointId(0, absorbed->Id());
 
     loop_closing::LoopCorrector corrector;
-    corrector.CorrectLoop(current, matched, geometry::Sim3::Identity(), {}, {absorbed->Id()},
+    corrector.CorrectLoop(current, matched, geometry::Sim3::Identity(), {absorbed->Id()},
                           {survivor->Id()}, map);
 
     EXPECT_TRUE(absorbed->IsBad());

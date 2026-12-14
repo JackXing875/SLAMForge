@@ -23,6 +23,20 @@ if(SLAMFORGE_BUILD_PYTHON_TESTS)
             set_tests_properties(test_trajectory_io PROPERTIES
                 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
             )
+
+            # A degenerate alignment must fail with a non-zero exit status;
+            # otherwise shell scripts and CI report a false successful
+            # evaluation.
+            add_test(
+                NAME test_evaluate_ate_rejects_degenerate_trajectory
+                COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/evaluate_ate.py"
+                    "${PROJECT_SOURCE_DIR}/tests/data/zero_variance_estimated.tum"
+                    "${PROJECT_SOURCE_DIR}/tests/data/zero_variance_groundtruth.tum"
+            )
+            set_tests_properties(test_evaluate_ate_rejects_degenerate_trajectory PROPERTIES
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                WILL_FAIL TRUE
+            )
         else()
             message(WARNING "Python regression tests disabled: NumPy is not importable")
         endif()
@@ -32,20 +46,6 @@ if(SLAMFORGE_BUILD_PYTHON_TESTS)
 endif()
 
 if(TARGET slamforge_cli)
-    # A child Python tool error must propagate through `slamforge_cli eval` as a
-    # non-zero process status; otherwise shell scripts and CI report a false
-    # successful evaluation.
-    add_test(
-        NAME test_cli_eval_failure_propagates
-        COMMAND $<TARGET_FILE:slamforge_cli> eval
-            --estimated "${PROJECT_SOURCE_DIR}/tests/data/zero_variance_estimated.tum"
-            --groundtruth "${PROJECT_SOURCE_DIR}/tests/data/zero_variance_groundtruth.tum"
-    )
-    set_tests_properties(test_cli_eval_failure_propagates PROPERTIES
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        WILL_FAIL TRUE
-    )
-
     # An image extension alone is not evidence that OpenCV could decode a
     # frame.  A completely unreadable input set must return failure.
     add_test(

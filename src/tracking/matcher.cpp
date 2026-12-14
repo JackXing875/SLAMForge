@@ -43,7 +43,7 @@ int RotationHistogramBin(float angle_diff_degrees) {
 std::vector<std::pair<int, int>> FeatureMatcher::MatchByDescriptor(const cv::Mat& desc1,
                                                                    const cv::Mat& desc2,
                                                                    float ratio_threshold,
-                                                                   bool cross_check) const {
+                                                                   bool cross_check) {
     std::vector<std::pair<int, int>> matches;
 
     if (desc1.empty() || desc2.empty()) {

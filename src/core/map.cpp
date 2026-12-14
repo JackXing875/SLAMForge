@@ -69,7 +69,6 @@ std::vector<std::shared_ptr<MapPoint>> Map::GetAllMapPoints() const {
 void Map::AddKeyFrame(std::shared_ptr<KeyFrame> frame) {
     auto graph_lock = AcquireGraphLock();
     std::unique_lock lock(map_mutex_);
-    frame->SetKeyFrame(true);
     keyframes_.push_back(frame);
     reference_kf_ = frame;
 }

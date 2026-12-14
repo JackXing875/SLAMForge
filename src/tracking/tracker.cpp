@@ -89,20 +89,13 @@ cv::Point2f UndistortedPixel(const Camera& camera, const cv::Point2f& pixel) {
 }  // namespace
 
 Tracker::Tracker(const Camera& camera, const TrackingConfig& config, const OrbConfig& orb_config)
-    : camera_(camera), config_(config), orb_config_(orb_config) {
-    // Normal ORB extractor
-    features::OrbExtractor::Options orb_opts;
-    orb_opts.num_features = orb_config_.num_features;
-    orb_opts.scale_factor = static_cast<double>(orb_config_.scale_factor);
-    orb_opts.num_levels = orb_config_.num_levels;
-    orb_opts.ini_threshold = orb_config_.ini_threshold;
-    orb_opts.min_threshold = orb_config_.min_threshold;
-    orb_opts.patch_size = orb_config_.patch_size;
-    orb_extractor_ = std::make_unique<features::OrbExtractor>(orb_opts);
+    : camera_(camera), config_(config) {
+    orb_extractor_ = std::make_unique<features::OrbExtractor>(orb_config);
 
-    // Initialization ORB extractor (double the features)
-    orb_opts.num_features = orb_config_.num_features * 2;
-    orb_extractor_ini_ = std::make_unique<features::OrbExtractor>(orb_opts);
+    // Two-view initialization benefits from twice as many features.
+    OrbConfig ini_orb_config = orb_config;
+    ini_orb_config.num_features *= 2;
+    orb_extractor_ini_ = std::make_unique<features::OrbExtractor>(ini_orb_config);
 
     // Matcher
     matcher_ = std::make_unique<FeatureMatcher>();
@@ -113,7 +106,7 @@ Tracker::Tracker(const Camera& camera, const TrackingConfig& config, const OrbCo
     init_opts.min_matches = config_.min_features_for_tracking;
     init_opts.min_parallax_deg = config_.min_parallax_deg;
     init_opts.max_reproj_error = config_.max_reprojection_error;
-    initializer_ = std::make_unique<MonocularInitializer>(camera_, *orb_extractor_ini_, init_opts);
+    initializer_ = std::make_unique<MonocularInitializer>(camera_, init_opts);
 }
 
 Tracker::~Tracker() = default;
@@ -138,7 +131,6 @@ void Tracker::Reset() {
     has_velocity_ = false;
     num_tracked_points_ = 0;
     frames_since_last_kf_ = 0;
-    is_new_keyframe_ = false;
     used_relative_motion_ = false;
     initializer_->Reset();
     Frame::ResetIdCounter();
@@ -155,7 +147,7 @@ std::optional<SE3> Tracker::SynchronizeCurrentPoseFromMap() {
         return current_frame_->Pose();
     }
 
-    const SE3 optimized_pose = keyframe->Pose();
+    SE3 optimized_pose = keyframe->Pose();
     current_frame_->SetPose(optimized_pose);
     if (last_frame_ && last_frame_->Id() == current_frame_->Id()) {
         last_frame_->SetPose(optimized_pose);
@@ -178,7 +170,6 @@ std::optional<SE3> Tracker::Track(const cv::Mat& image, double timestamp) {
             : *orb_extractor_;
 
     current_frame_ = std::make_shared<Frame>(image, timestamp, extractor, camera_);
-    is_new_keyframe_ = false;
     used_relative_motion_ = false;
 
     // Keyframe poses and feature-to-landmark associations are shared with the
@@ -848,7 +839,6 @@ void Tracker::InsertCurrentKeyFrame() {
     }
 
     frames_since_last_kf_ = 0;
-    is_new_keyframe_ = true;
 }
 
 // ── Keyframe decision ──────────────────────────────────────────────────────
@@ -959,19 +949,6 @@ void Tracker::UpdateMotionModel() {
     }
 }
 
-// ── Clean map points ───────────────────────────────────────────────────────
-
-void Tracker::CleanMapPoints() {
-    // Keep fresh two-view landmarks through their grace period; remove points
-    // only after the map-point quality policy has enough evidence.
-    auto all_mps = map_.GetAllMapPoints();
-    for (const auto& mp : all_mps) {
-        if (mp && mp->IsEraseReady(3)) {
-            map_.EraseMapPoint(mp->Id());
-        }
-    }
-}
-
 void Tracker::RegisterKeyFrameObservations(const std::shared_ptr<KeyFrame>& keyframe) {
     if (!keyframe) {
         return;
@@ -1054,7 +1031,7 @@ bool Tracker::EstimatePose(const std::vector<cv::Point3f>& pts_3d,
             continue;
         }
         const cv::Point3f& point = pts_3d[static_cast<size_t>(idx)];
-        const Vec3 point_world(point.x, point.y, point.z);
+        const Vec3 point_world = Eigen::Vector3f(point.x, point.y, point.z).cast<double>();
         const Vec3 point_camera = refined_pose * point_world;
         if (!point_camera.allFinite() || point_camera.z() <= 1e-6) {
             continue;

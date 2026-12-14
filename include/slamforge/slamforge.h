@@ -10,9 +10,6 @@
 // ── Version ──────────────────────────────────────────────────────────────────
 #include "slamforge/version.h"
 
-// ── Base ─────────────────────────────────────────────────────────────────────
-#include "slamforge/base/exception.h"
-
 // ── Core types ───────────────────────────────────────────────────────────────
 #include "slamforge/core/camera.h"
 #include "slamforge/core/config.h"
@@ -24,7 +21,6 @@
 #include "slamforge/core/types.h"
 
 // ── Geometry ─────────────────────────────────────────────────────────────────
-#include "slamforge/geometry/epipolar.h"
 #include "slamforge/geometry/pnp.h"
 #include "slamforge/geometry/se3.h"
 #include "slamforge/geometry/sim3.h"
@@ -35,6 +31,7 @@
 
 // ── Input / Output ───────────────────────────────────────────────────────────
 #include "slamforge/io/map_export.h"
+#include "slamforge/io/trajectory_writer.h"
 
 // ── Tracking ─────────────────────────────────────────────────────────────────
 #include "slamforge/tracking/initializer.h"
@@ -48,11 +45,11 @@
 // ── Loop Closing ─────────────────────────────────────────────────────────────
 #include "slamforge/loop_closing/corrector.h"
 #include "slamforge/loop_closing/detector.h"
-#include "slamforge/loop_closing/global_ba.h"
 #include "slamforge/loop_closing/loop_closing.h"
-#include "slamforge/loop_closing/pose_graph.h"
 #include "slamforge/loop_closing/verifier.h"
-#include "slamforge/loop_closing/vocabulary.h"
 
 // ── Optimization ─────────────────────────────────────────────────────────────
 #include "slamforge/optimization/ba.h"
+
+// ── Pipeline ─────────────────────────────────────────────────────────────────
+#include "slamforge/system.h"

@@ -25,7 +25,7 @@ IMPORTANT LIMITATIONS
 - Low texture, motion blur, pure rotation, repeated patterns, and insufficient parallax may cause
   initialization or tracking failure.
 - This is an unsigned public beta. Windows SmartScreen may show an unrecognized publisher warning.
-- Built-in geometric loop closing is enabled; optional g2o/FBOW acceleration is not included.
+- Geometric loop closing is enabled; loop corrections are applied after tracking finishes.
 
 PRIVACY AND LICENSE
 

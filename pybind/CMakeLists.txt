@@ -55,6 +55,13 @@ target_compile_definitions(_slamforge PRIVATE
     PYBIND11_DETAILED_ERROR_MESSAGES
 )
 
+# Assemble an importable package in the build tree:
+#   PYTHONPATH=<build>/python python3 -c "import slamforge"
+set_target_properties(_slamforge PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${PROJECT_BINARY_DIR}/python/slamforge>"
+)
+configure_file(slamforge/__init__.py "${PROJECT_BINARY_DIR}/python/slamforge/__init__.py" COPYONLY)
+
 # Apply SLAMForge's project warning settings
 if(COMMAND set_project_warnings)
     set_project_warnings(_slamforge)
@@ -79,3 +86,23 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/slamforge/__init__.py"
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE"
     DESTINATION slamforge
 )
+
+if(SLAMFORGE_BUILD_TESTS)
+    execute_process(
+        COMMAND "${Python_EXECUTABLE}" -c "import numpy"
+        RESULT_VARIABLE SLAMFORGE_PYBIND_NUMPY_RESULT
+        OUTPUT_QUIET
+        ERROR_QUIET
+    )
+    if(SLAMFORGE_PYBIND_NUMPY_RESULT EQUAL 0)
+        add_test(
+            NAME test_python_bindings
+            COMMAND "${Python_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/python/test_bindings.py"
+        )
+        set_tests_properties(test_python_bindings PROPERTIES
+            ENVIRONMENT "PYTHONPATH=${PROJECT_BINARY_DIR}/python"
+        )
+    else()
+        message(WARNING "Python binding tests disabled: NumPy is not importable")
+    endif()
+endif()

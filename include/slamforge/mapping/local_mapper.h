@@ -21,10 +21,6 @@ class KeyFrame;
 class Map;
 class MapPoint;
 
-namespace features {
-class OrbExtractor;
-}
-
 namespace mapping {
 
 /// @brief Background thread that processes new keyframes as they arrive
@@ -35,7 +31,6 @@ namespace mapping {
 ///   2. Creates new map points via triangulation with covisible KFs
 ///   3. Culls bad map points
 ///   4. Runs local bundle adjustment (Ceres)
-///   5. Culls redundant keyframes
 class LocalMapper {
 public:
     using KfQueue = std::queue<std::shared_ptr<KeyFrame>>;
@@ -43,9 +38,7 @@ public:
     /// @param map        The shared SLAM map.
     /// @param camera     Camera model (read-only).
     /// @param config     Mapping configuration.
-    /// @param extractor  ORB extractor for feature extraction on new frames.
-    LocalMapper(Map& map, const Camera& camera, const MappingConfig& config,
-                features::OrbExtractor& extractor);
+    LocalMapper(Map& map, const Camera& camera, const MappingConfig& config);
 
     ~LocalMapper();
 
@@ -75,10 +68,6 @@ public:
     /// Used by deterministic offline/video processing at keyframe boundaries.
     void WaitUntilIdle();
 
-    /// @brief Pause/resume accepting new keyframes.
-    void SetAcceptKeyFrames(bool accept) { accept_keyframes_ = accept; }
-    bool IsAcceptingKeyFrames() const { return accept_keyframes_; }
-
 private:
     // ── Main loop ───────────────────────────────────────────────────────
 
@@ -97,9 +86,6 @@ private:
 
     /// @brief Run Ceres local bundle adjustment.
     void LocalBundleAdjustment();
-
-    /// @brief Remove keyframes that are redundant (>90% points seen by others).
-    void CullKeyFrames();
 
     // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -120,7 +106,6 @@ private:
     Map& map_;
     const Camera& camera_;
     MappingConfig config_;
-    features::OrbExtractor& extractor_;
 
     // Threading
     std::thread thread_;
@@ -133,7 +118,6 @@ private:
     std::atomic<bool> running_{false};
     bool stop_requested_ = false;  // Guarded by mutex_.
     std::atomic<bool> is_finished_{false};
-    std::atomic<bool> accept_keyframes_{true};
 
     // Current processing state
     std::shared_ptr<KeyFrame> current_kf_;

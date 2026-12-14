@@ -43,7 +43,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             appstream build-essential cmake curl file libfuse2 \
             libceres-dev libeigen3-dev libgl1-mesa-dev libopencv-dev \
-            libspdlog-dev libunwind-dev \
+            libunwind-dev \
             libyaml-cpp-dev \
             qt6-base-dev
 
@@ -66,11 +66,7 @@ jobs:
             -DSLAMFORGE_BUILD_TESTS=OFF \
             -DSLAMFORGE_BUILD_APPS=ON \
             -DSLAMFORGE_BUILD_DESKTOP=ON \
-            -DSLAMFORGE_ENABLE_SOPHUS=OFF \
-            -DSLAMFORGE_ENABLE_CERES=ON \
             -DSLAMFORGE_ENABLE_DENSE=ON \
-            -DSLAMFORGE_ENABLE_G2O=OFF \
-            -DSLAMFORGE_ENABLE_FBOW=OFF \
             -DONNXRUNTIME_ROOT="${{ github.workspace }}/onnxruntime-linux-x64-${ONNXRUNTIME_VERSION}" \
             -DSLAMFORGE_DEPTH_MODEL_FILE="${{ github.workspace }}/depth_anything_v2_vits_dynamic.onnx"
 
@@ -178,11 +174,7 @@ jobs:
             -DSLAMFORGE_BUILD_TESTS=OFF `
             -DSLAMFORGE_BUILD_APPS=ON `
             -DSLAMFORGE_BUILD_DESKTOP=ON `
-            -DSLAMFORGE_ENABLE_SOPHUS=OFF `
-            -DSLAMFORGE_ENABLE_CERES=ON `
             -DSLAMFORGE_ENABLE_DENSE=ON `
-            -DSLAMFORGE_ENABLE_G2O=OFF `
-            -DSLAMFORGE_ENABLE_FBOW=OFF `
             -DONNXRUNTIME_ROOT="${{ github.workspace }}/onnxruntime/onnxruntime-win-x64-$env:ONNXRUNTIME_VERSION" `
             -DSLAMFORGE_DEPTH_MODEL_FILE="${{ github.workspace }}/depth_anything_v2_vits_dynamic.onnx"
 

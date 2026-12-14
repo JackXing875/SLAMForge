@@ -2,8 +2,8 @@
 // SLAMForge Python bindings — single-file pybind11 module
 // =============================================================================
 //
-// Exposes the core SLAM pipeline: configuration, camera, tracker, map,
-// map points, keyframes, frames, and SE(3) geometry utilities.
+// Exposes the SLAM pipeline (System) and its building blocks: configuration,
+// camera, tracker, map, map points, keyframes, frames, and SE(3) utilities.
 //
 // Maps Eigen types  <-> numpy arrays (via pybind11/eigen.h)
 // Maps STL containers <-> Python lists / dicts / optionals (via pybind11/stl.h)
@@ -21,8 +21,10 @@
 
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -34,16 +36,22 @@ namespace py = pybind11;
 // Internal helpers
 // ═════════════════════════════════════════════════════════════════════════════
 
-/// Convert a 2-D uint8 numpy array to cv::Mat (no copy — wraps the buffer).
+/// C-contiguous uint8 image array; pybind11 copies non-contiguous input.
+using ImageArray = py::array_t<uint8_t, py::array::c_style | py::array::forcecast>;
+
+/// Wrap an (H x W) or (H x W x 3) uint8 array as a cv::Mat without copying.
 /// The numpy array must remain alive while the cv::Mat is in use.
-static cv::Mat ArrayToGray(py::array_t<uint8_t>& arr) {
-    auto info = arr.request();
-    if (info.ndim != 2) {
-        throw std::runtime_error("Image must be a 2‑D (H x W) uint8 numpy array, got " +
-                                 std::to_string(info.ndim) + " dimensions");
+static cv::Mat ArrayToMat(const ImageArray& arr, bool allow_color) {
+    const auto info = arr.request();
+    const bool gray = info.ndim == 2;
+    const bool color = allow_color && info.ndim == 3 && info.shape[2] == 3;
+    if (!gray && !color) {
+        throw std::invalid_argument(allow_color
+                                        ? "Image must be an (H x W) or (H x W x 3) uint8 array"
+                                        : "Image must be an (H x W) uint8 array");
     }
-    return cv::Mat(static_cast<int>(info.shape[0]), static_cast<int>(info.shape[1]), CV_8UC1,
-                   info.ptr);
+    return cv::Mat(static_cast<int>(info.shape[0]), static_cast<int>(info.shape[1]),
+                   gray ? CV_8UC1 : CV_8UC3, info.ptr);
 }
 
 /// Convert a CV_8UC1 cv::Mat to an owning numpy array.
@@ -188,14 +196,10 @@ PYBIND11_MODULE(_slamforge, m) {
     py::class_<slamforge::LoopClosingConfig>(m, "LoopClosingConfig")
         .def(py::init<>())
         .def_readwrite("enabled", &slamforge::LoopClosingConfig::enabled)
-        .def_readwrite("min_similarity_score", &slamforge::LoopClosingConfig::min_similarity_score)
+        .def_readwrite("min_match_ratio", &slamforge::LoopClosingConfig::min_match_ratio)
         .def_readwrite("min_consecutive_loops",
                        &slamforge::LoopClosingConfig::min_consecutive_loops)
-        .def_readwrite("vocab_path", &slamforge::LoopClosingConfig::vocab_path)
-        .def_readwrite("pose_graph_iterations",
-                       &slamforge::LoopClosingConfig::pose_graph_iterations)
-        .def_readwrite("global_ba_iterations", &slamforge::LoopClosingConfig::global_ba_iterations)
-        .def_readwrite("enable_global_ba", &slamforge::LoopClosingConfig::enable_global_ba);
+        .def_readwrite("min_frame_separation", &slamforge::LoopClosingConfig::min_frame_separation);
 
     py::class_<slamforge::SystemConfig>(m, "SystemConfig")
         .def(py::init<>())
@@ -204,12 +208,7 @@ PYBIND11_MODULE(_slamforge, m) {
         .def_readwrite("tracking", &slamforge::SystemConfig::tracking)
         .def_readwrite("mapping", &slamforge::SystemConfig::mapping)
         .def_readwrite("loop_closing", &slamforge::SystemConfig::loop_closing)
-        .def_readwrite("input_video", &slamforge::SystemConfig::input_video)
-        .def_readwrite("output_trajectory", &slamforge::SystemConfig::output_trajectory)
         .def_readwrite("output_format", &slamforge::SystemConfig::output_format)
-        .def_readwrite("enable_viewer", &slamforge::SystemConfig::enable_viewer)
-        .def_readwrite("enable_logging", &slamforge::SystemConfig::enable_logging)
-        .def_readwrite("log_level", &slamforge::SystemConfig::log_level)
         .def_static("default", &slamforge::SystemConfig::Default)
         .def_static("load_from_yaml", &slamforge::SystemConfig::LoadFromYAML, py::arg("path"),
                     "Load configuration from a YAML file.\n\n"
@@ -220,75 +219,126 @@ PYBIND11_MODULE(_slamforge, m) {
         });
 
     // =========================================================================
-    // load_config — convenience helper returning a plain Python dict
+    // System — the recommended entry point
     // =========================================================================
 
-    m.def(
-        "load_config",
-        [](const std::string& path) -> py::dict {
-            auto cfg = slamforge::SystemConfig::LoadFromYAML(path);
-            if (!cfg) {
-                throw std::runtime_error("Failed to load config from: " + path);
-            }
+    py::enum_<slamforge::ProcessingMode>(m, "ProcessingMode")
+        .value("OFFLINE", slamforge::ProcessingMode::kOffline,
+               "Reproducible batch processing: tracking waits for local mapping at\n"
+               "every keyframe and loop closure runs once at shutdown.")
+        .value("ONLINE", slamforge::ProcessingMode::kOnline,
+               "Live processing: mapping and loop detection run concurrently.");
 
-            py::dict cam;
-            cam["width"] = cfg->camera.width;
-            cam["height"] = cfg->camera.height;
-            cam["fx"] = cfg->camera.fx;
-            cam["fy"] = cfg->camera.fy;
-            cam["cx"] = cfg->camera.cx;
-            cam["cy"] = cfg->camera.cy;
-            cam["k1"] = cfg->camera.k1;
-            cam["k2"] = cfg->camera.k2;
-            cam["p1"] = cfg->camera.p1;
-            cam["p2"] = cfg->camera.p2;
-            cam["k3"] = cfg->camera.k3;
+    py::class_<slamforge::StampedPose>(m, "StampedPose", "Pose estimate of one tracked frame.")
+        .def_readonly("frame_id", &slamforge::StampedPose::frame_id)
+        .def_readonly("timestamp", &slamforge::StampedPose::timestamp, "Seconds.")
+        .def_property_readonly(
+            "Tcw", [](const slamforge::StampedPose& pose) { return Se3ToMat(pose.Tcw); },
+            "World-to-camera pose as a 4x4 numpy array.")
+        .def("__repr__", [](const slamforge::StampedPose& pose) {
+            return "<StampedPose frame=" + std::to_string(pose.frame_id.id) +
+                   " t=" + std::to_string(pose.timestamp) + ">";
+        });
 
-            py::dict orb;
-            orb["num_features"] = cfg->orb.num_features;
-            orb["scale_factor"] = cfg->orb.scale_factor;
-            orb["num_levels"] = cfg->orb.num_levels;
-            orb["ini_threshold"] = cfg->orb.ini_threshold;
-            orb["min_threshold"] = cfg->orb.min_threshold;
-            orb["patch_size"] = cfg->orb.patch_size;
-
-            py::dict tracking;
-            tracking["min_features_for_tracking"] = cfg->tracking.min_features_for_tracking;
-            tracking["max_frames_between_kf"] = cfg->tracking.max_frames_between_kf;
-            tracking["min_frames_between_kf"] = cfg->tracking.min_frames_between_kf;
-            tracking["max_reprojection_error"] = cfg->tracking.max_reprojection_error;
-            tracking["min_parallax_deg"] = cfg->tracking.min_parallax_deg;
-
-            py::dict mapping;
-            mapping["sliding_window_size"] = cfg->mapping.sliding_window_size;
-            mapping["min_observations"] = cfg->mapping.min_observations;
-            mapping["max_reprojection_error"] = cfg->mapping.max_reprojection_error;
-
-            py::dict loop;
-            loop["enabled"] = cfg->loop_closing.enabled;
-            loop["min_similarity_score"] = cfg->loop_closing.min_similarity_score;
-            loop["min_consecutive_loops"] = cfg->loop_closing.min_consecutive_loops;
-            loop["vocab_path"] = cfg->loop_closing.vocab_path;
-            loop["pose_graph_iterations"] = cfg->loop_closing.pose_graph_iterations;
-            loop["global_ba_iterations"] = cfg->loop_closing.global_ba_iterations;
-            loop["enable_global_ba"] = cfg->loop_closing.enable_global_ba;
-
-            py::dict d;
-            d["camera"] = cam;
-            d["orb"] = orb;
-            d["tracking"] = tracking;
-            d["mapping"] = mapping;
-            d["loop_closing"] = loop;
-            d["input_video"] = cfg->input_video;
-            d["output_trajectory"] = cfg->output_trajectory;
-            d["output_format"] = cfg->output_format;
-            d["enable_viewer"] = cfg->enable_viewer;
-            d["enable_logging"] = cfg->enable_logging;
-            d["log_level"] = cfg->log_level;
-
-            return d;
-        },
-        py::arg("path"), "Load a YAML config file and return its contents as a dict.");
+    py::class_<slamforge::System>(
+        m, "System",
+        "Monocular SLAM pipeline: tracking, local mapping and loop closing.\n\n"
+        "Example:\n"
+        "    cfg = slamforge.SystemConfig.load_from_yaml('config/euroc.yaml')\n"
+        "    with slamforge.System(cfg) as slam:\n"
+        "        for image, timestamp in frames:\n"
+        "            slam.track_monocular(image, timestamp)\n"
+        "    slam.save_trajectory('trajectory.txt')")
+        .def(py::init<const slamforge::SystemConfig&, slamforge::ProcessingMode>(),
+             py::arg("config"), py::arg("mode") = slamforge::ProcessingMode::kOffline)
+        .def(
+            "track_monocular",
+            [](slamforge::System& system, const ImageArray& img,
+               double timestamp) -> std::optional<Eigen::Matrix4d> {
+                const cv::Mat image = ArrayToMat(img, true);
+                std::optional<slamforge::SE3> pose;
+                {
+                    py::gil_scoped_release release;
+                    pose = system.TrackMonocular(image, timestamp);
+                }
+                if (!pose) {
+                    return std::nullopt;
+                }
+                return pose->matrix();
+            },
+            py::arg("image"), py::arg("timestamp"),
+            "Track one (H x W) grayscale or (H x W x 3) BGR uint8 image.\n\n"
+            "Returns the 4x4 world-to-camera pose, or None while initializing or lost.")
+        .def("shutdown", &slamforge::System::Shutdown, py::call_guard<py::gil_scoped_release>(),
+             "Stop the background workers and apply loop corrections. Idempotent.")
+        .def("trajectory", &slamforge::System::Trajectory,
+             "Poses of every tracked frame; loop-corrected after shutdown().")
+        .def(
+            "save_trajectory",
+            [](const slamforge::System& system, const std::string& path,
+               const std::string& format) {
+                const auto parsed = slamforge::io::ParseTrajectoryFormat(format);
+                if (!parsed) {
+                    throw std::invalid_argument("format must be 'tum', 'kitti' or 'euroc'");
+                }
+                std::ofstream file(path);
+                if (!file || !slamforge::io::WriteTrajectory(file, system.Trajectory(), *parsed)) {
+                    throw std::runtime_error("Failed to write trajectory to: " + path);
+                }
+            },
+            py::arg("path"), py::arg("format") = "tum",
+            "Write the trajectory as camera-to-world poses ('tum', 'kitti' or 'euroc').")
+        .def(
+            "save_map",
+            [](const slamforge::System& system, const std::string& path) {
+                const auto result = slamforge::io::ExportMapAsPly(system.GetMap(), path);
+                if (!result) {
+                    throw std::runtime_error(result.error);
+                }
+                return result.point_count;
+            },
+            py::arg("path"), "Export the sparse map as ASCII PLY. Returns the point count.")
+        .def(
+            "map_points",
+            [](const slamforge::System& system) {
+                std::vector<slamforge::Vec3> positions;
+                {
+                    auto graph_lock = system.GetMap().AcquireGraphLock();
+                    for (const auto& map_point : system.GetMap().GetAllMapPoints()) {
+                        if (map_point && !map_point->IsBad()) {
+                            positions.push_back(map_point->Position());
+                        }
+                    }
+                }
+                py::array_t<double> result(
+                    {static_cast<py::ssize_t>(positions.size()), static_cast<py::ssize_t>(3)});
+                auto view = result.mutable_unchecked<2>();
+                for (size_t i = 0; i < positions.size(); ++i) {
+                    const auto row = static_cast<py::ssize_t>(i);
+                    for (py::ssize_t axis = 0; axis < 3; ++axis) {
+                        view(row, axis) = positions[i][axis];
+                    }
+                }
+                return result;
+            },
+            "World positions of the valid map points as an (N x 3) array.")
+        .def_property_readonly("state", &slamforge::System::State)
+        .def_property_readonly("num_tracked_points", &slamforge::System::NumTrackedPoints)
+        .def_property_readonly("num_keyframes", &slamforge::System::NumKeyFrames)
+        .def_property_readonly("num_map_points", &slamforge::System::NumMapPoints)
+        .def_property_readonly("num_loops_closed", &slamforge::System::NumLoopsClosed)
+        .def(
+            "__enter__", [](slamforge::System& system) -> slamforge::System& { return system; },
+            py::return_value_policy::reference)
+        .def("__exit__",
+             [](slamforge::System& system, const py::args&) {
+                 py::gil_scoped_release release;
+                 system.Shutdown();
+             })
+        .def("__repr__", [](const slamforge::System& system) {
+            return "<System kfs=" + std::to_string(system.NumKeyFrames()) +
+                   " points=" + std::to_string(system.NumMapPoints()) + ">";
+        });
 
     // =========================================================================
     // Pose
@@ -341,77 +391,6 @@ PYBIND11_MODULE(_slamforge, m) {
         py::arg("R"), py::arg("t"), "Create SE(3) from rotation matrix + translation vector.");
 
     m.def(
-        "make_se3_q_t",
-        [](const slamforge::Quaternion& q, const slamforge::Vec3& t) {
-            return Se3ToMat(slamforge::geometry::MakeSE3(q, t));
-        },
-        py::arg("q"), py::arg("t"), "Create SE(3) from quaternion + translation vector.");
-
-    m.def(
-        "make_se3_aa_t",
-        [](const slamforge::Vec3& axis_angle, const slamforge::Vec3& t) {
-            return Se3ToMat(slamforge::geometry::MakeSE3(axis_angle, t));
-        },
-        py::arg("axis_angle"), py::arg("t"),
-        "Create SE(3) from axis-angle rotation + translation vector.");
-
-    m.def(
-        "rotation",
-        [](const Eigen::Matrix4d& matrix) {
-            return slamforge::geometry::Rotation(MatToSe3(matrix));
-        },
-        py::arg("matrix"), "Extract the 3x3 rotation matrix from an SE(3) transform.");
-
-    m.def(
-        "translation",
-        [](const Eigen::Matrix4d& matrix) {
-            return slamforge::geometry::Translation(MatToSe3(matrix));
-        },
-        py::arg("matrix"), "Extract the 3‑D translation vector from an SE(3) transform.");
-
-    m.def(
-        "camera_center",
-        [](const Eigen::Matrix4d& T_cw) {
-            return slamforge::geometry::CameraCenter(MatToSe3(T_cw));
-        },
-        py::arg("T_cw"),
-        "Compute the camera center (world position) from T_cw.\n"
-        "For world-to-camera pose T_cw: center = -R^T * t.");
-
-    m.def(
-        "invert_pose",
-        [](const Eigen::Matrix4d& T_cw) {
-            return Se3ToMat(slamforge::geometry::InvertPose(MatToSe3(T_cw)));
-        },
-        py::arg("T_cw"), "Invert a world-to-camera pose -> camera-to-world.");
-
-    m.def(
-        "relative_pose",
-        [](const Eigen::Matrix4d& T_wc1, const Eigen::Matrix4d& T_wc2) {
-            return Se3ToMat(slamforge::geometry::RelativePose(MatToSe3(T_wc1), MatToSe3(T_wc2)));
-        },
-        py::arg("T_wc1"), py::arg("T_wc2"),
-        "Compute relative transformation T_rel = inv(T_wc1) * T_wc2.");
-
-    m.def(
-        "transform_point",
-        [](const Eigen::Matrix4d& T_cw, const slamforge::Vec3& p_w) {
-            return slamforge::geometry::TransformPoint(MatToSe3(T_cw), p_w);
-        },
-        py::arg("T_cw"), py::arg("p_w"), "Transform a 3-D point from world to camera frame.");
-
-    m.def(
-        "transform_points",
-        [](const Eigen::Matrix4d& T_cw_m, const std::vector<slamforge::Vec3>& points_w) {
-            slamforge::SE3 T_cw = MatToSe3(T_cw_m);
-            std::vector<slamforge::Vec3> points_c;
-            slamforge::geometry::TransformPoints(T_cw, points_w, points_c);
-            return points_c;
-        },
-        py::arg("T_cw"), py::arg("points_w"),
-        "Transform a list of 3-D points from world to camera frame.");
-
-    m.def(
         "adjoint_se3",
         [](const Eigen::Matrix4d& matrix) {
             return slamforge::geometry::AdjointSE3(MatToSe3(matrix));
@@ -431,25 +410,12 @@ PYBIND11_MODULE(_slamforge, m) {
     py::class_<slamforge::Camera> cam(m, "Camera",
                                       "Pinhole camera model with radial-tangential distortion.");
 
-    // CameraParams nested struct
-    py::class_<slamforge::Camera::CameraParams>(cam, "Params")
-        .def(py::init<>())
-        .def_readwrite("fx", &slamforge::Camera::CameraParams::fx)
-        .def_readwrite("fy", &slamforge::Camera::CameraParams::fy)
-        .def_readwrite("cx", &slamforge::Camera::CameraParams::cx)
-        .def_readwrite("cy", &slamforge::Camera::CameraParams::cy)
-        .def_readwrite("k1", &slamforge::Camera::CameraParams::k1)
-        .def_readwrite("k2", &slamforge::Camera::CameraParams::k2)
-        .def_readwrite("p1", &slamforge::Camera::CameraParams::p1)
-        .def_readwrite("p2", &slamforge::Camera::CameraParams::p2)
-        .def_readwrite("k3", &slamforge::Camera::CameraParams::k3)
-        .def_readwrite("width", &slamforge::Camera::CameraParams::width)
-        .def_readwrite("height", &slamforge::Camera::CameraParams::height);
-
     cam.def(py::init<>())
         .def(py::init<double, double, double, double, int, int>(), py::arg("fx"), py::arg("fy"),
              py::arg("cx"), py::arg("cy"), py::arg("width"), py::arg("height"),
              "Construct from intrinsic parameters (no distortion).")
+        .def(py::init<const slamforge::CameraConfig&>(), py::arg("config"),
+             "Construct from a CameraConfig, including its distortion coefficients.")
         .def("set_distortion", &slamforge::Camera::SetDistortion, py::arg("k1"), py::arg("k2"),
              py::arg("p1"), py::arg("p2"), py::arg("k3") = 0.0,
              "Set radial-tangential distortion coefficients.")
@@ -485,8 +451,6 @@ PYBIND11_MODULE(_slamforge, m) {
         .def_property_readonly("width", &slamforge::Camera::width)
         .def_property_readonly("height", &slamforge::Camera::height)
         .def_property_readonly("has_distortion", &slamforge::Camera::has_distortion)
-        .def_static("from_params", &slamforge::Camera::FromParams, py::arg("params"),
-                    "Create a Camera from a Camera.Params struct.")
         .def("__repr__", [](const slamforge::Camera& c) {
             return "<Camera " + std::to_string(c.width()) + "x" + std::to_string(c.height()) +
                    " fx=" + std::to_string(c.fx()) + ">";
@@ -513,9 +477,6 @@ PYBIND11_MODULE(_slamforge, m) {
             [](const slamforge::MapPoint& mp) -> py::object { return MatToNumpy(mp.Descriptor()); },
             "ORB descriptor as a numpy array, or None if not set.")
         .def("add_observation", &slamforge::MapPoint::AddObservation, py::arg("frame_id"))
-        .def("erase_observation", &slamforge::MapPoint::EraseObservation, py::arg("frame_id"))
-        .def_property("is_observed", &slamforge::MapPoint::IsObserved,
-                      &slamforge::MapPoint::SetObserved)
         .def_property("is_found", &slamforge::MapPoint::IsFound, &slamforge::MapPoint::SetFound)
         .def_property_readonly("found_count", &slamforge::MapPoint::FoundCount)
         .def("increase_found", &slamforge::MapPoint::IncreaseFound, py::arg("n") = 1)
@@ -526,8 +487,6 @@ PYBIND11_MODULE(_slamforge, m) {
         .def("set_bad", &slamforge::MapPoint::SetBad, py::arg("bad") = true)
         .def("get_found_ratio", &slamforge::MapPoint::GetFoundRatio)
         .def("is_erase_ready", &slamforge::MapPoint::IsEraseReady, py::arg("min_observations") = 3)
-        .def("predict_scale", &slamforge::MapPoint::PredictScale, py::arg("current_dist"),
-             py::arg("num_levels"), py::arg("scale_factor"), py::arg("log_scale_factor"))
         .def("replace", &slamforge::MapPoint::Replace, py::arg("other"))
         .def("__repr__", [](const slamforge::MapPoint& mp) {
             auto p = mp.Position();
@@ -592,7 +551,6 @@ PYBIND11_MODULE(_slamforge, m) {
         .def("get_features_in_area", &slamforge::Frame::GetFeaturesInArea, py::arg("x"),
              py::arg("y"), py::arg("radius"), py::arg("min_level") = -1, py::arg("max_level") = -1,
              "Get keypoint indices within a spatial search window (undistorted coords).")
-        .def_property("is_keyframe", &slamforge::Frame::IsKeyFrame, &slamforge::Frame::SetKeyFrame)
         .def_property_readonly(
             "descriptors",
             [](const slamforge::Frame& f) -> py::object { return MatToNumpy(f.Descriptors()); },
@@ -600,7 +558,7 @@ PYBIND11_MODULE(_slamforge, m) {
         .def("__repr__", [](const slamforge::Frame& f) {
             return "<Frame id=" + std::to_string(f.Id().id) +
                    " kps=" + std::to_string(f.NumKeyPoints()) +
-                   " mps=" + std::to_string(f.NumMapPoints()) + (f.IsKeyFrame() ? " KF" : "") + ">";
+                   " mps=" + std::to_string(f.NumMapPoints()) + ">";
         });
 
     // =========================================================================
@@ -633,8 +591,6 @@ PYBIND11_MODULE(_slamforge, m) {
                                py::return_value_policy::reference)
         .def("has_child", &slamforge::KeyFrame::HasChild, py::arg("kf"))
         .def_property("is_bad", &slamforge::KeyFrame::IsBad, &slamforge::KeyFrame::SetBad)
-        .def("get_map_point_matches", &slamforge::KeyFrame::GetMapPointMatches, py::arg("map"),
-             "Get shared_ptrs to all MapPoints observed by this keyframe.")
         .def("__repr__", [](const slamforge::KeyFrame& kf) {
             return "<KeyFrame id=" + std::to_string(kf.Id().id) +
                    " kps=" + std::to_string(kf.NumKeyPoints()) + ">";
@@ -644,24 +600,13 @@ PYBIND11_MODULE(_slamforge, m) {
     // OrbExtractor
     // =========================================================================
 
-    py::class_<slamforge::features::OrbExtractor> orb_ext(
-        m, "OrbExtractor", "Multi-scale ORB feature extractor with quadtree distribution.");
-
-    py::class_<slamforge::features::OrbExtractor::Options>(orb_ext, "Options")
-        .def(py::init<>())
-        .def_readwrite("num_features", &slamforge::features::OrbExtractor::Options::num_features)
-        .def_readwrite("scale_factor", &slamforge::features::OrbExtractor::Options::scale_factor)
-        .def_readwrite("num_levels", &slamforge::features::OrbExtractor::Options::num_levels)
-        .def_readwrite("ini_threshold", &slamforge::features::OrbExtractor::Options::ini_threshold)
-        .def_readwrite("min_threshold", &slamforge::features::OrbExtractor::Options::min_threshold)
-        .def_readwrite("patch_size", &slamforge::features::OrbExtractor::Options::patch_size);
-
-    orb_ext.def(py::init<>())
-        .def(py::init<const slamforge::features::OrbExtractor::Options&>(), py::arg("options"))
+    py::class_<slamforge::features::OrbExtractor>(
+        m, "OrbExtractor", "Multi-scale ORB extractor with a per-level feature budget.")
+        .def(py::init<const slamforge::OrbConfig&>(), py::arg("config") = slamforge::OrbConfig{})
         .def(
             "extract",
-            [](slamforge::features::OrbExtractor& ex, py::array_t<uint8_t>& img) -> py::tuple {
-                cv::Mat gray = ArrayToGray(img);
+            [](const slamforge::features::OrbExtractor& ex, const ImageArray& img) -> py::tuple {
+                const cv::Mat gray = ArrayToMat(img, false);
                 std::vector<cv::KeyPoint> kps;
                 cv::Mat desc;
                 int n = ex.Extract(gray, kps, desc);
@@ -675,11 +620,7 @@ PYBIND11_MODULE(_slamforge, m) {
             },
             py::arg("image"),
             "Extract ORB features. Returns (num_features, keypoints_list, descriptors_array).\n"
-            "Each keypoint is a tuple (x, y, size, angle, octave, response).")
-        .def_property_readonly("scale_factors", &slamforge::features::OrbExtractor::ScaleFactors)
-        .def_property_readonly("inv_scale_factors",
-                               &slamforge::features::OrbExtractor::InvScaleFactors)
-        .def_property_readonly("level_sigmas", &slamforge::features::OrbExtractor::LevelSigmas);
+            "Each keypoint is a tuple (x, y, size, angle, octave, response).");
 
     // =========================================================================
     // Tracker
@@ -698,10 +639,10 @@ PYBIND11_MODULE(_slamforge, m) {
              py::keep_alive<1, 2>())  // Tracker keeps Camera alive
         .def(
             "track",
-            [](slamforge::tracking::Tracker& t, py::array_t<uint8_t>& img,
+            [](slamforge::tracking::Tracker& t, const ImageArray& img,
                double timestamp) -> std::optional<Eigen::Matrix4d> {
-                cv::Mat gray = ArrayToGray(img);
-                auto result = t.Track(gray, timestamp);
+                const cv::Mat image = ArrayToMat(img, true);
+                auto result = t.Track(image, timestamp);
                 if (result.has_value()) {
                     return result->matrix();
                 }
@@ -710,7 +651,7 @@ PYBIND11_MODULE(_slamforge, m) {
             py::arg("image"), py::arg("timestamp"),
             "Process a new frame.\n\n"
             "Args:\n"
-            "    image: 2-D (H x W) uint8 numpy array (grayscale).\n"
+            "    image: (H x W) grayscale or (H x W x 3) BGR uint8 numpy array.\n"
             "    timestamp: Frame timestamp in seconds.\n\n"
             "Returns:\n"
             "    4x4 camera pose Tcw as a numpy array, or None if tracking lost.")
@@ -735,9 +676,6 @@ PYBIND11_MODULE(_slamforge, m) {
         .def("reset", &slamforge::tracking::Tracker::Reset, "Reset tracker to initial state.")
         .def("set_local_mapper", &slamforge::tracking::Tracker::SetLocalMapper, py::arg("mapper"),
              "Set the local mapper for asynchronous keyframe processing (or None).")
-        .def_property_readonly("local_mapper", &slamforge::tracking::Tracker::GetLocalMapper,
-                               py::return_value_policy::reference,
-                               "Get the local mapper, or None if not set.")
         .def("__repr__", [](const slamforge::tracking::Tracker& t) {
             const char* state_str = "UNKNOWN";
             switch (t.State()) {
@@ -770,16 +708,13 @@ PYBIND11_MODULE(_slamforge, m) {
         "  1. Updates the covisibility graph\n"
         "  2. Triangulates new map points with covisible KFs\n"
         "  3. Culls bad map points\n"
-        "  4. Runs local bundle adjustment\n"
-        "  5. Culls redundant keyframes\n\n"
-        "IMPORTANT: Keep the Map, Camera, and OrbExtractor alive for the\n"
-        "LocalMapper's lifetime — it stores C++ references, not copies.")
-        .def(py::init<slamforge::Map&, const slamforge::Camera&, const slamforge::MappingConfig&,
-                      slamforge::features::OrbExtractor&>(),
-             py::arg("map"), py::arg("camera"), py::arg("config"), py::arg("extractor"),
+        "  4. Runs local bundle adjustment\n\n"
+        "IMPORTANT: Keep the Map and Camera alive for the LocalMapper's\n"
+        "lifetime — it stores C++ references, not copies.")
+        .def(py::init<slamforge::Map&, const slamforge::Camera&, const slamforge::MappingConfig&>(),
+             py::arg("map"), py::arg("camera"), py::arg("config"),
              py::keep_alive<1, 2>(),  // LocalMapper keeps Map alive
-             py::keep_alive<1, 3>(),  // LocalMapper keeps Camera alive
-             py::keep_alive<1, 5>())  // LocalMapper keeps OrbExtractor alive
+             py::keep_alive<1, 3>())  // LocalMapper keeps Camera alive
         .def("start", &slamforge::mapping::LocalMapper::Start,
              "Start the mapping background thread.")
         .def("stop", &slamforge::mapping::LocalMapper::Stop, "Stop and join the mapping thread.")
@@ -791,8 +726,6 @@ PYBIND11_MODULE(_slamforge, m) {
              "Insert a new keyframe for processing. Thread-safe.")
         .def("queue_size", &slamforge::mapping::LocalMapper::QueueSize,
              "Approximate number of keyframes in queue.")
-        .def_property("accept_keyframes", &slamforge::mapping::LocalMapper::IsAcceptingKeyFrames,
-                      &slamforge::mapping::LocalMapper::SetAcceptKeyFrames)
         .def("__repr__", [](const slamforge::mapping::LocalMapper& lm) {
             return "<LocalMapper running=" + std::to_string(lm.IsRunning()) +
                    " queue=" + std::to_string(lm.QueueSize()) + ">";

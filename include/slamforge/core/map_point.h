@@ -68,18 +68,13 @@ public:
 
     int Observations() const;
     void AddObservation(FrameId frame_id);
-    void EraseObservation(FrameId frame_id);
 
     /// @brief Reference frame that created this point.
     FrameId ReferenceFrame() const;
 
     // ── Tracking bookkeeping ───────────────────────────────────────────────
 
-    /// @brief Mark as observed in the current frame's local map search.
-    void SetObserved(bool val);
-    bool IsObserved() const;
-
-    /// @brief Mark observed exactly once for the current frame.
+    /// @brief Mark observed exactly once for the current frame's local map search.
     /// @return true when this call changed the flag from false to true.
     bool MarkObserved();
 
@@ -107,9 +102,6 @@ public:
     /// @param other  The MapPoint to absorb. Will NOT be erased from Map.
     void Replace(MapPoint* other);
 
-    /// @brief Set the reference frame (used after loop correction).
-    void SetReferenceFrame(FrameId ref_frame);
-
     // ── Quality ────────────────────────────────────────────────────────────
 
     /// @brief Whether the point has been explicitly invalidated.
@@ -134,19 +126,8 @@ public:
     void IncreaseVisible(int n = 1);
     int VisibleCount() const;
 
-    /// @brief Frames since creation (for recent-point culling policy).
-    int FramesSinceCreation() const;
+    /// @brief Advance the recent-point grace period by one keyframe.
     void IncrementFrame();
-
-    // ── Scale prediction ───────────────────────────────────────────────────
-
-    /// @brief Predict the pyramid scale at which this point would be visible.
-    /// @param current_dist  Distance from the current camera to the point.
-    /// @param num_levels    Number of pyramid levels.
-    /// @param scale_factor  Scale factor between levels.
-    /// @param log_scale_factor  Natural logarithm of @p scale_factor.
-    int PredictScale(float current_dist, int num_levels, float scale_factor,
-                     float log_scale_factor) const;
 
     // ── Static ─────────────────────────────────────────────────────────────
 
@@ -160,7 +141,6 @@ private:
     cv::Mat descriptor_;
     FrameId reference_frame_;
 
-    int observations_ = 0;
     std::set<FrameId> observed_by_;
     bool is_bad_ = false;
 
@@ -174,10 +154,6 @@ private:
     // Thread safety
     mutable std::mutex pos_mutex_;
     mutable std::mutex data_mutex_;
-
-    // Distance parameters for scale prediction
-    float max_distance_ = 0;
-    float min_distance_ = 0;
 
     static std::atomic<uint64_t> next_id_;
 };

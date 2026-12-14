@@ -4,9 +4,23 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 #include "slamforge/core/config.h"
 
 using namespace slamforge;
+
+namespace {
+
+std::filesystem::path WriteTempYAML(const std::string& name, const std::string& contents) {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / name;
+    std::ofstream(path) << contents;
+    return path;
+}
+
+}  // namespace
 
 TEST(ConfigTest, DefaultConfig) {
     SystemConfig cfg = SystemConfig::Default();
@@ -22,7 +36,6 @@ TEST(ConfigTest, DefaultConfig) {
     EXPECT_EQ(cfg.output_format, "tum");
 }
 
-#ifdef SLAMFORGE_HAS_YAML_CPP
 TEST(ConfigTest, LoadFromYAML) {
     // This test requires a YAML file on disk
     // Create a temporary config
@@ -31,19 +44,37 @@ TEST(ConfigTest, LoadFromYAML) {
     if (cfg_opt) {
         EXPECT_GT(cfg_opt->camera.width, 0);
         EXPECT_GT(cfg_opt->camera.height, 0);
-        EXPECT_TRUE(cfg_opt->enable_viewer);
-        EXPECT_TRUE(cfg_opt->enable_logging);
-        EXPECT_EQ(cfg_opt->log_level, 2);
+        EXPECT_EQ(cfg_opt->output_format, "tum");
         EXPECT_EQ(cfg_opt->dense_mapping.max_output_points, 750000);
     }
 }
 
 TEST(ConfigTest, LoadInvalidFile) {
     auto cfg_opt = SystemConfig::LoadFromYAML("nonexistent_file.yaml");
-    // Should return nullopt on parse error, or return Default() if YAML not available
     EXPECT_FALSE(cfg_opt.has_value());
 }
-#endif
+
+TEST(ConfigTest, LoopClosingMatchRatioAcceptsDeprecatedKey) {
+    const auto legacy = WriteTempYAML("slamforge_legacy_loop.yaml",
+                                      "loop_closing:\n  fallback_min_match_ratio: 0.07\n");
+    const auto legacy_cfg = SystemConfig::LoadFromYAML(legacy.string());
+    ASSERT_TRUE(legacy_cfg.has_value());
+    if (legacy_cfg) {
+        EXPECT_DOUBLE_EQ(legacy_cfg->loop_closing.min_match_ratio, 0.07);
+    }
+
+    const auto both =
+        WriteTempYAML("slamforge_both_loop.yaml",
+                      "loop_closing:\n  fallback_min_match_ratio: 0.07\n  min_match_ratio: 0.05\n");
+    const auto both_cfg = SystemConfig::LoadFromYAML(both.string());
+    ASSERT_TRUE(both_cfg.has_value());
+    if (both_cfg) {
+        EXPECT_DOUBLE_EQ(both_cfg->loop_closing.min_match_ratio, 0.05);
+    }
+
+    std::filesystem::remove(legacy);
+    std::filesystem::remove(both);
+}
 
 TEST(ConfigTest, CameraConfigDefaults) {
     CameraConfig cam;

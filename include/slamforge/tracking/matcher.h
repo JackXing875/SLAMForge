@@ -34,15 +34,17 @@ public:
 
     /// @brief Match two sets of ORB descriptors using brute-force + ratio test.
     ///
+    /// A query descriptor is matched only when it has two neighbours and the
+    /// nearest passes Lowe's ratio test.
+    ///
     /// @param desc1  Query descriptors (N1 × 32, CV_8UC1).
     /// @param desc2  Train descriptors (N2 × 32, CV_8UC1).
     /// @param ratio_threshold  Lowe's ratio threshold (default 0.7).
     /// @param cross_check  If true, keep only mutual best matches.
     /// @return Pairs of (index_in_desc1, index_in_desc2).
-    [[nodiscard]] std::vector<std::pair<int, int>> MatchByDescriptor(const cv::Mat& desc1,
-                                                                     const cv::Mat& desc2,
-                                                                     float ratio_threshold = 0.7f,
-                                                                     bool cross_check = true) const;
+    [[nodiscard]] static std::vector<std::pair<int, int>> MatchByDescriptor(
+        const cv::Mat& desc1, const cv::Mat& desc2, float ratio_threshold = 0.7f,
+        bool cross_check = true);
 
     /// @brief Match features between two frames for monocular initialization.
     ///

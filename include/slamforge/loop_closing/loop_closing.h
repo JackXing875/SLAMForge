@@ -1,18 +1,13 @@
 // =============================================================================
-// LoopClosing — orchestrator thread for loop detection and global optimization
+// LoopClosing — background loop detection with deferred correction
 // =============================================================================
-// The third background thread in the ORB-SLAM3-style architecture.
-//
-// Lifecycle:
-//   1. Created by the application (main thread)
-//   2. Started → enters Run() loop, waiting for new keyframes
-//   3. For each new KF:
-//      a. LoopDetector queries for candidates
-//      b. LoopVerifier checks geometrically
-//      c. LoopCorrector applies Sim(3) and fuses points
-//      d. PoseGraphOptimizer runs global pose graph optimization
-//      e. GlobalBundleAdjuster is launched in a separate thread
-//   4. Stopped → cleanly exits the Run() loop
+// Consumes the keyframes produced by tracking:
+//   1. LoopDetector proposes candidates by descriptor similarity.
+//   2. LoopVerifier checks each candidate geometrically (fundamental-matrix
+//      RANSAC, Sim(3) RANSAC on landmark pairs, PnP).
+//   3. Verified loops are buffered.  Stop() runs a final exhaustive search and
+//      applies all corrections once through LoopCorrector, which distributes
+//      each rigid correction along the trajectory between the loop endpoints.
 
 #pragma once
 
@@ -20,7 +15,6 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <queue>
 #include <thread>
 #include <vector>
@@ -28,10 +22,7 @@
 #include "slamforge/core/config.h"
 #include "slamforge/loop_closing/corrector.h"
 #include "slamforge/loop_closing/detector.h"
-#include "slamforge/loop_closing/global_ba.h"
-#include "slamforge/loop_closing/pose_graph.h"
 #include "slamforge/loop_closing/verifier.h"
-#include "slamforge/loop_closing/vocabulary.h"
 
 namespace slamforge {
 
@@ -39,14 +30,9 @@ class Camera;
 class KeyFrame;
 class Map;
 
-namespace features {
-class OrbExtractor;
-}
-
 namespace loop_closing {
 
-/// @brief Main loop closing thread — orchestrates detection, verification,
-///        correction, and global optimization.
+/// @brief Loop closing worker — orchestrates detection, verification and correction.
 ///
 /// Follows the same thread pattern as LocalMapper:
 ///   - Producer-consumer: Tracker pushes KFs to queue, LoopClosing processes
@@ -90,38 +76,13 @@ public:
     /// @brief Approximate queue size.
     int QueueSize() const;
 
-    // ── Vocabulary ──────────────────────────────────────────────────────────
-
-    /// @brief Load BoW vocabulary from file (must be called before Start).
-    bool LoadVocabulary(const std::string& path);
-
-    /// @brief Whether a BoW vocabulary was loaded successfully.
-    bool HasVocabulary() const { return detector_.GetVocabulary().IsLoaded(); }
-
-    /// @brief Effective settings for the detector and pose-graph optimizer.
-    /// Useful for diagnostics and for verifying loaded configuration.
-    const LoopDetectorConfig& DetectorSettings() const { return detector_.Config(); }
-    const PoseGraphConfig& PoseGraphSettings() const { return pose_graph_.Config(); }
-
     // ── State ───────────────────────────────────────────────────────────────
-
-    /// @brief Whether a loop was detected and corrected in the last processing.
-    bool LoopDetected() const { return loop_detected_; }
 
     /// @brief Number of loops closed since start.
     int NumLoopsClosed() const { return num_loops_closed_; }
 
-    /// @brief Best verified correction, available after the worker drains.
-    std::optional<LoopCorrection> BestCorrection() const;
-
-    /// @brief All corrections actually applied, in temporal order.
+    /// @brief All corrections applied by Stop(), in temporal order.
     std::vector<LoopCorrection> Corrections() const;
-
-    /// @brief Apply all independent corrections once. Stop() calls this automatically.
-    bool ApplyCorrections();
-
-    /// @brief Backward-compatible alias for ApplyCorrections().
-    bool ApplyBestCorrection();
 
 private:
     struct PendingLoop {
@@ -135,18 +96,16 @@ private:
     void Run();
     void SearchBestGlobalLoop();
     void AddPendingLoop(PendingLoop pending);
+    bool ApplyCorrections();
 
     // ── Components ──────────────────────────────────────────────────────────
 
     Map& map_;
-    const Camera& camera_;
     LoopClosingConfig config_;
 
     LoopDetector detector_;
     LoopVerifier verifier_;
     LoopCorrector corrector_;
-    PoseGraphOptimizer pose_graph_;
-    GlobalBundleAdjuster global_ba_;
 
     mutable std::mutex correction_mutex_;
     std::vector<PendingLoop> pending_loops_;
@@ -167,7 +126,6 @@ private:
 
     // ── Statistics ──────────────────────────────────────────────────────────
 
-    std::atomic<bool> loop_detected_{false};
     std::atomic<int> num_loops_closed_{0};
 };
 

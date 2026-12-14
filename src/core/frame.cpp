@@ -66,7 +66,7 @@ Frame::Frame(const cv::Mat& image, double timestamp, features::OrbExtractor& ext
 }
 
 void Frame::ExtractFeatures(features::OrbExtractor& extractor) {
-    extractor.ExtractUniform(image_, keypoints_, descriptors_);
+    extractor.Extract(image_, keypoints_, descriptors_);
 }
 
 void Frame::UndistortKeyPoints() {

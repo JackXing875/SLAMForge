@@ -4,29 +4,42 @@
 
 #include "slamforge/loop_closing/detector.h"
 
-#include <opencv2/features2d.hpp>
-
 #include <algorithm>
 #include <set>
 
 #include "slamforge/core/keyframe.h"
 #include "slamforge/core/map.h"
+#include "slamforge/tracking/matcher.h"
 
 namespace slamforge::loop_closing {
 
 namespace {
 
+constexpr int kMaxStoredDescriptors = 600;
+constexpr float kLoweRatio = 0.72F;
+
 cv::Mat SubsampleDescriptors(const cv::Mat& descriptors) {
-    if (descriptors.empty() || descriptors.rows <= 600) {
+    if (descriptors.empty() || descriptors.rows <= kMaxStoredDescriptors) {
         return descriptors.clone();
     }
 
-    const int stride = std::max(1, descriptors.rows / 600);
+    const int stride = std::max(1, descriptors.rows / kMaxStoredDescriptors);
     cv::Mat sampled;
     for (int row = 0; row < descriptors.rows; row += stride) {
         sampled.push_back(descriptors.row(row));
     }
     return sampled;
+}
+
+/// Fraction of rows of @p query whose nearest Hamming neighbour in @p train
+/// passes the Lowe ratio test.
+double DescriptorSimilarity(const cv::Mat& query, const cv::Mat& train) {
+    if (query.empty() || train.empty()) {
+        return 0.0;
+    }
+    const auto matches =
+        tracking::FeatureMatcher::MatchByDescriptor(query, train, kLoweRatio, false);
+    return static_cast<double>(matches.size()) / static_cast<double>(query.rows);
 }
 
 bool SameCandidateRegion(FrameId lhs, FrameId rhs) {
@@ -38,192 +51,95 @@ bool SameCandidateRegion(FrameId lhs, FrameId rhs) {
 
 LoopDetector::LoopDetector(const LoopDetectorConfig& config) : config_(config) {}
 
-void LoopDetector::Insert(std::shared_ptr<KeyFrame> kf) {
-    if (!kf)
+void LoopDetector::Insert(const std::shared_ptr<KeyFrame>& kf) {
+    if (!kf || kf->Descriptors().empty()) {
         return;
-
-    const auto& descriptors = kf->Descriptors();
-    if (descriptors.empty())
-        return;
-
-    fallback_descriptors_[kf->Id()] = SubsampleDescriptors(descriptors);
-    ++database_size_;
-
-    if (vocabulary_.IsLoaded()) {
-        std::vector<float> bow;
-        std::vector<std::pair<int, float>> weights;
-        vocabulary_.Transform(descriptors, bow, weights);
-        bow_vectors_[kf->Id()] = std::move(bow);
-        word_weights_[kf->Id()] = std::move(weights);
     }
+    descriptors_[kf->Id()] = SubsampleDescriptors(kf->Descriptors());
 }
 
-bool LoopDetector::LoadVocabulary(const std::string& path) {
-    return vocabulary_.Load(path);
-}
-
-std::shared_ptr<KeyFrame> LoopDetector::Detect(std::shared_ptr<KeyFrame> current_kf,
+std::shared_ptr<KeyFrame> LoopDetector::Detect(const std::shared_ptr<KeyFrame>& current_kf,
                                                const Map& map) {
-    if (!current_kf)
-        return nullptr;
-
-    // If vocabulary is loaded, use BoW; otherwise use fallback
-    if (!vocabulary_.IsLoaded()) {
-        return DetectWithFallback(current_kf, map);
-    }
-
-    // Compute BoW vector for current KF
-    const auto& descriptors = current_kf->Descriptors();
-    std::vector<float> cur_bow;
-    std::vector<std::pair<int, float>> cur_weights;
-    vocabulary_.Transform(descriptors, cur_bow, cur_weights);
-
-    // Query database for best match
-    auto all_kfs = map.GetAllKeyFrames();
-    double best_score = config_.min_score;
-    std::shared_ptr<KeyFrame> best_kf = nullptr;
-
-    // Exclude recent and covisible keyframes
-    std::set<FrameId> recent_ids;
-    auto recent_kfs = map.GetRecentKeyFrames(config_.max_recent_kfs);
-    for (const auto& kf : recent_kfs) {
-        if (kf)
-            recent_ids.insert(kf->Id());
-    }
-
-    auto covisibles = current_kf->GetCovisiblesByWeight(1);
-    for (auto* cov_kf : covisibles) {
-        if (cov_kf)
-            recent_ids.insert(cov_kf->Id());
-    }
-
-    for (const auto& kf : all_kfs) {
-        if (!kf || kf->IsBad())
-            continue;
-        if (kf->Id() == current_kf->Id())
-            continue;
-        if (current_kf->Id().id <= kf->Id().id ||
-            current_kf->Id().id - kf->Id().id < static_cast<uint64_t>(config_.min_frame_separation))
-            continue;
-        if (recent_ids.contains(kf->Id()))
-            continue;
-
-        auto it = bow_vectors_.find(kf->Id());
-        if (it == bow_vectors_.end())
-            continue;
-
-        double score = vocabulary_.Score(cur_bow, it->second);
-        if (score > best_score) {
-            best_score = score;
-            best_kf = kf;
-        }
-    }
-
-    // Consecutive detection check
-    if (best_kf) {
-        if (best_kf->Id() == last_candidate_id_) {
-            consecutive_count_++;
-        } else {
-            consecutive_count_ = 1;
-            last_candidate_id_ = best_kf->Id();
-        }
-
-        if (consecutive_count_ < config_.min_consecutive) {
-            return nullptr;
-        }
-        return best_kf;
-    }
-
-    consecutive_count_ = 0;
-    return nullptr;
-}
-
-std::shared_ptr<KeyFrame> LoopDetector::DetectWithFallback(std::shared_ptr<KeyFrame> current_kf,
-                                                           const Map& map) {
-    // Full descriptor fallback is intentionally evaluated every other
-    // keyframe. It remains independent of an external vocabulary without
-    // monopolizing the loop-closing worker on long videos.
-    if (database_size_ < config_.max_recent_kfs + 2 || database_size_ % 2 != 0) {
+    if (!current_kf) {
         return nullptr;
     }
 
-    auto all_kfs = map.GetAllKeyFrames();
-    double best_score = config_.min_inlier_ratio;
-    std::shared_ptr<KeyFrame> best_kf = nullptr;
-
-    std::set<FrameId> recent_ids;
-    auto recent_kfs = map.GetRecentKeyFrames(config_.max_recent_kfs);
-    for (const auto& kf : recent_kfs) {
-        if (kf)
-            recent_ids.insert(kf->Id());
+    // Exhaustive descriptor matching is evaluated on every other keyframe so
+    // that it does not monopolize the loop-closing worker on long videos.
+    const int database_size = static_cast<int>(descriptors_.size());
+    if (database_size < config_.max_recent_kfs + 2 || database_size % 2 != 0) {
+        return nullptr;
     }
 
-    auto covisibles = current_kf->GetCovisiblesByWeight(1);
-    for (auto* cov_kf : covisibles) {
-        if (cov_kf)
-            recent_ids.insert(cov_kf->Id());
+    const auto current_descriptors = descriptors_.find(current_kf->Id());
+    if (current_descriptors == descriptors_.end()) {
+        consecutive_count_ = 0;
+        return nullptr;
     }
 
-    for (const auto& kf : all_kfs) {
-        if (!kf || kf->IsBad())
+    // Recent and covisible keyframes overlap the current view by construction.
+    std::set<FrameId> excluded;
+    for (const auto& kf : map.GetRecentKeyFrames(config_.max_recent_kfs)) {
+        if (kf) {
+            excluded.insert(kf->Id());
+        }
+    }
+    for (const KeyFrame* covisible : current_kf->GetCovisiblesByWeight(1)) {
+        if (covisible) {
+            excluded.insert(covisible->Id());
+        }
+    }
+
+    double best_score = config_.min_similarity;
+    std::shared_ptr<KeyFrame> best_kf;
+    for (const auto& kf : map.GetAllKeyFrames()) {
+        if (!kf || kf->IsBad() || excluded.contains(kf->Id())) {
             continue;
-        if (kf->Id() == current_kf->Id())
-            continue;
+        }
         if (current_kf->Id().id <= kf->Id().id ||
-            current_kf->Id().id - kf->Id().id < static_cast<uint64_t>(config_.min_frame_separation))
+            current_kf->Id().id - kf->Id().id <
+                static_cast<uint64_t>(config_.min_frame_separation)) {
             continue;
-        if (recent_ids.contains(kf->Id()))
-            continue;
-
-        const auto cur_desc_it = fallback_descriptors_.find(current_kf->Id());
-        const auto candidate_desc_it = fallback_descriptors_.find(kf->Id());
-        if (cur_desc_it == fallback_descriptors_.end() ||
-            candidate_desc_it == fallback_descriptors_.end()) {
+        }
+        const auto candidate_descriptors = descriptors_.find(kf->Id());
+        if (candidate_descriptors == descriptors_.end()) {
             continue;
         }
 
         const double score =
-            ComputeDescriptorSimilarity(cur_desc_it->second, candidate_desc_it->second, 0.72f);
-
+            DescriptorSimilarity(current_descriptors->second, candidate_descriptors->second);
         if (score > best_score) {
             best_score = score;
             best_kf = kf;
         }
     }
 
-    if (best_kf) {
-        if (consecutive_count_ > 0 && SameCandidateRegion(best_kf->Id(), last_candidate_id_)) {
-            consecutive_count_++;
-        } else {
-            consecutive_count_ = 1;
-            last_candidate_id_ = best_kf->Id();
-        }
-        if (consecutive_count_ < config_.min_consecutive)
-            return nullptr;
-        return best_kf;
+    if (!best_kf) {
+        consecutive_count_ = 0;
+        return nullptr;
     }
 
-    consecutive_count_ = 0;
-    return nullptr;
+    if (consecutive_count_ > 0 && SameCandidateRegion(best_kf->Id(), last_candidate_id_)) {
+        ++consecutive_count_;
+    } else {
+        consecutive_count_ = 1;
+        last_candidate_id_ = best_kf->Id();
+    }
+    return consecutive_count_ >= config_.min_consecutive ? best_kf : nullptr;
 }
 
-double LoopDetector::ScoreBetween(std::shared_ptr<KeyFrame> kf1, std::shared_ptr<KeyFrame> kf2) {
-    if (!kf1 || !kf2)
+double LoopDetector::ScoreBetween(const std::shared_ptr<KeyFrame>& kf1,
+                                  const std::shared_ptr<KeyFrame>& kf2) const {
+    if (!kf1 || !kf2) {
         return 0.0;
-
-    auto it1 = bow_vectors_.find(kf1->Id());
-    auto it2 = bow_vectors_.find(kf2->Id());
-
-    if (it1 != bow_vectors_.end() && it2 != bow_vectors_.end()) {
-        return vocabulary_.Score(it1->second, it2->second);
     }
 
-    const auto fallback_1 = fallback_descriptors_.find(kf1->Id());
-    const auto fallback_2 = fallback_descriptors_.find(kf2->Id());
-    if (fallback_1 != fallback_descriptors_.end() && fallback_2 != fallback_descriptors_.end()) {
-        return ComputeDescriptorSimilarity(fallback_1->second, fallback_2->second, 0.72f);
+    const auto stored_1 = descriptors_.find(kf1->Id());
+    const auto stored_2 = descriptors_.find(kf2->Id());
+    if (stored_1 != descriptors_.end() && stored_2 != descriptors_.end()) {
+        return DescriptorSimilarity(stored_1->second, stored_2->second);
     }
-    return ComputeDescriptorSimilarity(kf1->Descriptors(), kf2->Descriptors(), 0.72f);
+    return DescriptorSimilarity(kf1->Descriptors(), kf2->Descriptors());
 }
 
 }  // namespace slamforge::loop_closing

@@ -6,6 +6,7 @@
 
 #include <Eigen/Core>
 
+#include "slamforge/core/config.h"
 #include "slamforge/core/types.h"
 
 namespace slamforge {
@@ -25,6 +26,9 @@ public:
     /// @param cx, cy Principal point in pixels
     /// @param width, height Image dimensions
     Camera(double fx, double fy, double cx, double cy, int width, int height);
+
+    /// @brief Construct from a configuration, including distortion.
+    explicit Camera(const CameraConfig& config);
 
     /// @brief Set radial-tangential distortion coefficients.
     void SetDistortion(double k1, double k2, double p1, double p2, double k3 = 0.0);
@@ -83,14 +87,6 @@ public:
 
     /// @brief Compute the projection matrix P = K * [R | t].
     [[nodiscard]] Mat34 ProjectionMatrix(const SE3& T_cw) const;
-
-    /// @brief Create from a SystemConfig (Phase 2e will implement config parsing).
-    struct CameraParams {
-        double fx, fy, cx, cy;
-        double k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0;
-        int width = 640, height = 480;
-    };
-    static Camera FromParams(const CameraParams& params);
 
 private:
     Mat3 K_{Mat3::Identity()};

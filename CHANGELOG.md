@@ -2,6 +2,50 @@
 
 All notable changes to SLAMForge will be documented in this file.
 
+## [Unreleased]
+
+Repositioned SLAMForge as a lightweight, reproducible monocular SLAM toolkit; see
+[ROADMAP.md](ROADMAP.md). The SLAM output is byte-identical to 3.2.0-beta.2 on the regression
+sequence, and offline runs are about 12% faster.
+
+### Added
+
+- `slamforge::System`, a single entry point that owns the tracker, local mapper and loop closing.
+  `ProcessingMode::kOffline` gives reproducible batch runs; `ProcessingMode::kOnline` runs the
+  workers concurrently.
+- `slamforge::io::WriteTrajectory` and `ParseTrajectoryFormat` for TUM, KITTI and EuRoC files.
+- Python `slamforge.System` with `track_monocular`, `trajectory`, `save_trajectory`, `save_map`,
+  `map_points` and context-manager support. Images may be gray or BGR and non-contiguous.
+- `ROADMAP.md` with the project's positioning, baseline measurements and phased plan.
+- CI builds and tests the Python bindings and builds the ROS 2 node.
+
+### Changed
+
+- **Breaking:** Ceres Solver and yaml-cpp are required dependencies.
+- **Breaking:** `slamforge_cli` keeps only the `run` subcommand. Use `tools/evaluate_ate.py`,
+  `tools/evaluate_rpe.py` and `tools/benchmark.py` instead of `eval` and `benchmark`.
+- **Breaking:** the configuration keeps only the keys the pipeline reads.
+  `loop_closing.min_match_ratio` replaces `fallback_min_match_ratio`, which is still accepted.
+- **Breaking:** the Python and C++ APIs drop helpers nothing used, including
+  `slamforge.load_config`; use `SystemConfig.load_from_yaml`. `Camera` is constructed from a
+  `CameraConfig`.
+- The CLI and the ROS 2 node are built on `System`. The ROS 2 node writes the loop-corrected
+  trajectory when it shuts down.
+- The ORB extractor creates its OpenCV detectors once instead of on every frame.
+- The Docker image is a multi-stage build on distribution packages.
+
+### Removed
+
+- Optional Sophus, g2o, FBOW and spdlog backends, which the pipeline never used at runtime,
+  together with the unused pose-graph and global-BA classes.
+- The legacy 1.x prototype and stale project files.
+
+### Fixed
+
+- The ROS 2 node failed at CMake configuration and did not compile on ROS 2 Humble.
+- Python bindings ignored array strides and misread non-contiguous images.
+- `OrbExtractor` could leave stale results in its outputs when it returned early.
+
 ## [3.2.0-beta.2] — 2026-07-17
 
 ### Changed

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -28,7 +29,7 @@ struct DepthAnchor {
 
 /// Robust mapping from a relative learned prediction to SLAM camera depth.
 struct DepthCalibration {
-    enum class Mode { kInvalid, kInverseDepth, kDirectDepth };
+    enum class Mode : std::uint8_t { kInvalid, kInverseDepth, kDirectDepth };
 
     Mode mode = Mode::kInvalid;
     double scale = 0.0;
@@ -72,7 +73,8 @@ public:
     [[nodiscard]] static bool RuntimeAvailable() noexcept;
 
     [[nodiscard]] DenseReconstructionResult Reconstruct(
-        Map& map, const std::filesystem::path& model_path, const std::filesystem::path& output_path,
+        const Map& map, const std::filesystem::path& model_path,
+        const std::filesystem::path& output_path,
         const ProgressCallback& progress = ProgressCallback{}) const;
 
 private:

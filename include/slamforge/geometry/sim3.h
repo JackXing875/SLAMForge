@@ -46,20 +46,10 @@ struct Sim3 {
     [[nodiscard]] static Sim3 Identity() { return Sim3{}; }
 };
 
-/// @brief Alias for the 4x4 matrix representation of Sim(3).
-using Sim3Mat = Mat4;
-
 // ── Constructors ───────────────────────────────────────────────────────────────
 
 /// @brief Create a Sim(3) from rotation, translation, and scale.
 [[nodiscard]] Sim3 MakeSim3(const Mat3& R, const Vec3& t, Scalar s);
-
-/// @brief Convert a 4x4 matrix to Sim3 (assumes valid Sim(3) matrix).
-[[nodiscard]] Sim3 Sim3FromMatrix(const Mat4& M);
-
-/// @brief Convert a Sim(3) to a pure SE(3) by dropping the scale factor.
-/// Optionally apply a rotation correction (used after scale propagation).
-[[nodiscard]] SE3 Sim3ToSE3(const Sim3& S);
 
 // ── Exponential / logarithm maps ───────────────────────────────────────────────
 
@@ -72,18 +62,6 @@ using Sim3Mat = Mat4;
 /// @brief Logarithm map: Sim(3) → sim(3).
 /// Maps a Sim(3) transformation to a 7D tangent vector.
 [[nodiscard]] Eigen::Matrix<Scalar, 7, 1> LogSim3(const Sim3& S);
-
-// ── Component extractors ───────────────────────────────────────────────────────
-
-[[nodiscard]] inline Mat3 RotationFromSim3(const Sim3& S) {
-    return S.R;
-}
-[[nodiscard]] inline Vec3 TranslationFromSim3(const Sim3& S) {
-    return S.t;
-}
-[[nodiscard]] inline Scalar ScaleFromSim3(const Sim3& S) {
-    return S.s;
-}
 
 // ── Sim(3) estimation from 3D correspondences ──────────────────────────────────
 

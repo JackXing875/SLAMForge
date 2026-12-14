@@ -1,0 +1,8 @@
+# Keep the Docker build context small and reproducible.
+.git
+.github
+build*/
+out/
+docs/
+*.onnx
+__pycache__/

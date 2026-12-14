@@ -14,15 +14,11 @@ namespace slamforge {
 
 std::mutex KeyFrame::global_mutex_;
 
-KeyFrame::KeyFrame(const Frame& frame) : Frame(frame) {
-    SetKeyFrame(true);
-}
+KeyFrame::KeyFrame(const Frame& frame) : Frame(frame) {}
 
 KeyFrame::KeyFrame(const cv::Mat& image, double timestamp, features::OrbExtractor& extractor,
                    const Camera& camera)
-    : Frame(image, timestamp, extractor, camera) {
-    SetKeyFrame(true);
-}
+    : Frame(image, timestamp, extractor, camera) {}
 
 // ── Covisibility Graph ───────────────────────────────────────────────────────
 
@@ -154,22 +150,6 @@ bool KeyFrame::HasChild(KeyFrame* kf) const {
 void KeyFrame::SetBad(bool flag) {
     std::lock_guard<std::mutex> lock(global_mutex_);
     is_bad_ = flag;
-}
-
-// ── MapPoint helpers ─────────────────────────────────────────────────────────
-
-std::vector<std::shared_ptr<MapPoint>> KeyFrame::GetMapPointMatches(Map& map) const {
-    std::vector<std::shared_ptr<MapPoint>> result;
-    for (int i = 0; i < NumKeyPoints(); ++i) {
-        MapPointId mp_id = MapPointIdAt(i);
-        if (mp_id.id != 0) {
-            auto mp = map.GetMapPoint(mp_id);
-            if (mp && !mp->IsBad()) {
-                result.push_back(mp);
-            }
-        }
-    }
-    return result;
 }
 
 // ── Private helpers ──────────────────────────────────────────────────────────

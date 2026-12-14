@@ -107,6 +107,13 @@ struct MapPointId {
     bool operator<(const MapPointId& other) const { return id < other.id; }
 };
 
+/// @brief Pose estimate of one tracked frame.
+struct StampedPose {
+    FrameId frame_id;
+    double timestamp = 0.0;    ///< Seconds
+    SE3 Tcw{SE3::Identity()};  ///< World-to-camera transform
+};
+
 // Hash functions for unordered containers.
 struct FrameIdHash {
     std::size_t operator()(FrameId fid) const noexcept { return std::hash<uint64_t>{}(fid.id); }
