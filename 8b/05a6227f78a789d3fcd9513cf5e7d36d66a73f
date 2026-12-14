@@ -1,0 +1,72 @@
+src/system.cpp
+  s_c8f150ae7ae9d2::t_61a5ad8045a5d1 7-8
+  s_c8f150ae7ae9d2::t_14ee18586f24a3 1-6,9-138
+tests/python/test_bindings.py
+  s_c8f150ae7ae9d2::t_a678903b2d8d3e 1-104
+include/slamforge/core/types.h
+  s_c8f150ae7ae9d2::t_8c03020bccb46a 113-114
+  s_c8f150ae7ae9d2::t_e4a6265fcfcc29 110-112,115-116
+apps/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_31b9d02e2ed854 26
+src/mapping/dense_mapper.cpp
+  s_c8f150ae7ae9d2::t_51a27a7298bff3 168,196,444
+include/slamforge/mapping/dense_mapper.h
+  s_c8f150ae7ae9d2::t_51a27a7298bff3 76-77
+  s_c8f150ae7ae9d2::t_b6da9119767657 7,32
+pybind/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_727a8bc56a8f96 58-64,89-108
+tests/unit/test_system.cpp
+  s_c8f150ae7ae9d2::t_48683687fe20d8 68,94,114,127,149
+  s_c8f150ae7ae9d2::t_e5363b80e7c953 119
+  s_c8f150ae7ae9d2::t_ae496cb60e5453 1-67,69-93,95-113,115-118,120-126,128-148,150-156
+include/slamforge/slamforge.h
+  s_c8f150ae7ae9d2::t_61a5ad8045a5d1 34,53-55
+tests/unit/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_83676104d19ce4 12,23
+apps/slamforge_cli.cpp
+  s_c8f150ae7ae9d2::t_8c03020bccb46a 481,520
+  s_c8f150ae7ae9d2::t_63146e2c09b507 2,4-7,76,266-276,279-289,292-293,295,297,300,302-306,310,316,318-321,325,357,359,369,372-373,382,385-386,388,392-394,396-398,416,421,427-428,440-441,455-456,466-469,473-475,480,487-488,495,498,500,509-512,521,525-528,530-532,534-536,542,550,552-576,579
+pybind/slamforge_bindings.cpp
+  s_c8f150ae7ae9d2::t_3df6dad23e9e4a 222,225-312,315-330,338-341
+  s_c8f150ae7ae9d2::t_8c03020bccb46a 313-314,331-337,608
+  s_c8f150ae7ae9d2::t_f5e74e4fc0ee75 5-6,24,27,39-42,44-51,53-54,609,642,644-645,654
+tests/unit/test_trajectory_writer.cpp
+  s_c8f150ae7ae9d2::t_b864c7af36cbb5 1-105
+.github/workflows/build.yml
+  s_c8f150ae7ae9d2::t_31b9d02e2ed854 89,91,97-98
+  s_c8f150ae7ae9d2::t_27ff036c7e2b18 153
+  s_c8f150ae7ae9d2::t_b65843fd0920b5 44,69-70
+apps/slamforge_ros_node.cpp
+  s_c8f150ae7ae9d2::t_047b58e322880f 5,11,30-31,69-70,101-102,104-106,108,112-116,136,209,252,291,310-311,314-315
+  s_c8f150ae7ae9d2::t_8c03020bccb46a 109-111
+src/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_61a5ad8045a5d1 17,34
+include/slamforge/system.h
+  s_c8f150ae7ae9d2::t_48b06fa18d34af 1-9,11-32,34-56,59-106
+  s_c8f150ae7ae9d2::t_5a898f9d8eba34 57-58
+  s_c8f150ae7ae9d2::t_b6da9119767657 10,33
+src/io/trajectory_writer.cpp
+  s_c8f150ae7ae9d2::t_51399a02eb2db7 1-37,42-52,55-63
+  s_c8f150ae7ae9d2::t_8c03020bccb46a 38-41,53-54
+tests/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_31b9d02e2ed854 26-39
+include/slamforge/io/trajectory_writer.h
+  s_c8f150ae7ae9d2::t_2760404df626e1 1-6,8-17,19-36
+  s_c8f150ae7ae9d2::t_b6da9119767657 7,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8b05a6227f78a789d3fcd9513cf5e7d36d66a73f",
+  "prompts": {},
+  "sessions": {
+    "s_c8f150ae7ae9d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "56fcab0f-fd11-431b-8947-8dbea7b5595f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Schrieffer <xjack875@gmail.com>"
+    }
+  }
+}
