@@ -282,8 +282,8 @@ int LocalBundleAdjuster::Optimize(std::vector<KeyFrame*>& local_kfs,
             if (idx >= static_cast<int>(kps.size()))
                 continue;
 
-            double obs_x = kps[static_cast<size_t>(idx)].pt.x;
-            double obs_y = kps[static_cast<size_t>(idx)].pt.y;
+            const auto obs_x = static_cast<double>(kps[static_cast<size_t>(idx)].pt.x);
+            const auto obs_y = static_cast<double>(kps[static_cast<size_t>(idx)].pt.y);
             if (!std::isfinite(obs_x) || !std::isfinite(obs_y)) {
                 continue;
             }

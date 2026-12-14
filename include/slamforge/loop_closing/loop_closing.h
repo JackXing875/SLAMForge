@@ -101,7 +101,6 @@ private:
     // ── Components ──────────────────────────────────────────────────────────
 
     Map& map_;
-    const Camera& camera_;
     LoopClosingConfig config_;
 
     LoopDetector detector_;

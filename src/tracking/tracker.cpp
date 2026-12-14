@@ -1031,7 +1031,7 @@ bool Tracker::EstimatePose(const std::vector<cv::Point3f>& pts_3d,
             continue;
         }
         const cv::Point3f& point = pts_3d[static_cast<size_t>(idx)];
-        const Vec3 point_world(point.x, point.y, point.z);
+        const Vec3 point_world = Eigen::Vector3f(point.x, point.y, point.z).cast<double>();
         const Vec3 point_camera = refined_pose * point_world;
         if (!point_camera.allFinite() || point_camera.z() <= 1e-6) {
             continue;

@@ -20,7 +20,6 @@ namespace slamforge::loop_closing {
 
 LoopClosing::LoopClosing(Map& map, const Camera& camera, const LoopClosingConfig& config)
     : map_(map),
-      camera_(camera),
       config_(config),
       detector_(LoopDetectorConfig{.min_consecutive = config.min_consecutive_loops,
                                    .min_similarity = config.min_match_ratio,

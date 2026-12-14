@@ -162,8 +162,8 @@ void LocalMapper::CreateNewMapPoints() {
     // descriptor matching while adding little baseline diversity.  The five
     // strongest covisible neighbours are sufficient and match ORB-SLAM's
     // local-neighbour strategy for monocular mapping.
-    auto covisibles = current_kf_->GetBestCovisibilityKeyFrames(
-        std::min(5, static_cast<int>(config_.sliding_window_size)));
+    auto covisibles =
+        current_kf_->GetBestCovisibilityKeyFrames(std::min(5, config_.sliding_window_size));
 
     // Always include a few temporal neighbours.  A frame tracked by the
     // essential-matrix fallback may not share an existing landmark yet, so it
@@ -216,8 +216,7 @@ void LocalMapper::LocalBundleAdjustment() {
         return;
 
     // Collect local KFs: current + N best covisible
-    auto covisibles =
-        current_kf_->GetBestCovisibilityKeyFrames(static_cast<int>(config_.sliding_window_size));
+    auto covisibles = current_kf_->GetBestCovisibilityKeyFrames(config_.sliding_window_size);
 
     std::vector<KeyFrame*> local_kfs;
     local_kfs.push_back(current_kf_.get());

@@ -116,8 +116,10 @@ bool MonocularInitializer::SelectModel(const cv::Mat& H, const cv::Mat& F,
     if (!F.empty() && n_inliers_f >= opts_.min_matches) {
         for (size_t i = 0; i < pts1.size() && i < inliers_f.size(); ++i) {
             if (inliers_f[i]) {
-                double x1 = pts1[i].x, y1 = pts1[i].y;
-                double x2 = pts2[i].x, y2 = pts2[i].y;
+                const auto x1 = static_cast<double>(pts1[i].x);
+                const auto y1 = static_cast<double>(pts1[i].y);
+                const auto x2 = static_cast<double>(pts2[i].x);
+                const auto y2 = static_cast<double>(pts2[i].y);
 
                 cv::Mat p1 = (cv::Mat_<double>(3, 1) << x1, y1, 1.0);
                 cv::Mat p2 = (cv::Mat_<double>(3, 1) << x2, y2, 1.0);
