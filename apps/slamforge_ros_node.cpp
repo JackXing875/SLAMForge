@@ -15,7 +15,12 @@
 
 #ifdef SLAMFORGE_HAS_ROS2
 
+// cv_bridge.hpp replaced cv_bridge.h in ROS 2 Iron; Humble only has the latter.
+#if __has_include(<cv_bridge/cv_bridge.hpp>)
 #include <cv_bridge/cv_bridge.hpp>
+#else
+#include <cv_bridge/cv_bridge.h>
+#endif
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -27,6 +32,7 @@
 #include <tf2_ros/transform_broadcaster.h>
 
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -137,7 +143,7 @@ private:
 
         if (pose_opt) {
             // Publish pose
-            PublishPose(*pose_opt, msg->header.stamp, msg->header.frame_id);
+            PublishPose(*pose_opt, msg->header.stamp);
 
             // Publish TF
             if (publish_tf_) {
@@ -158,8 +164,7 @@ private:
     }
 
     /// @brief Publish camera pose as PoseStamped.
-    void PublishPose(const slamforge::SE3& Tcw, const rclcpp::Time& stamp,
-                     const std::string& frame_id) {
+    void PublishPose(const slamforge::SE3& Tcw, const rclcpp::Time& stamp) {
         auto msg = geometry_msgs::msg::PoseStamped();
         msg.header.stamp = stamp;
         msg.header.frame_id = odom_frame_;
@@ -207,7 +212,7 @@ private:
         msg.header.frame_id = odom_frame_;
 
         auto points = slam_->GetMap().GetAllMapPoints();
-        msg.width = points.size();
+        msg.width = static_cast<uint32_t>(points.size());
         msg.height = 1;
         msg.is_dense = false;
 
@@ -244,10 +249,10 @@ private:
         msg.type = visualization_msgs::msg::Marker::LINE_LIST;
         msg.action = visualization_msgs::msg::Marker::ADD;
         msg.scale.x = 0.02;  // line width
-        msg.color.r = 0.0;
-        msg.color.g = 1.0;
-        msg.color.b = 0.0;
-        msg.color.a = 0.7;
+        msg.color.r = 0.0F;
+        msg.color.g = 1.0F;
+        msg.color.b = 0.0F;
+        msg.color.a = 0.7F;
 
         auto keyframes = slam_->GetMap().GetAllKeyFrames();
         msg.points.reserve(keyframes.size() * 8);
@@ -255,8 +260,7 @@ private:
         for (const auto& kf : keyframes) {
             // Camera center in world frame
             slamforge::Vec3 center = kf->CameraCenter();
-            slamforge::SE3 Twc = kf->Pose().inverse();
-            slamforge::Mat3 R = Twc.rotation();
+            const slamforge::SE3 Twc = kf->Pose().inverse();
 
             // Four corners of a virtual frustum at 1m distance
             double f = 0.5;  // half-size of frustum face

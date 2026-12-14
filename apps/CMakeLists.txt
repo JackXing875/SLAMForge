@@ -121,14 +121,14 @@ if(SLAMFORGE_BUILD_ROS2)
     add_executable(slamforge_ros_node
         slamforge_ros_node.cpp
     )
-    target_link_libraries(slamforge_ros_node PRIVATE slamforge_core)
-    ament_target_dependencies(slamforge_ros_node
-        rclcpp
-        cv_bridge
-        tf2_ros
-        sensor_msgs
-        geometry_msgs
-        visualization_msgs
+    target_link_libraries(slamforge_ros_node PRIVATE
+        slamforge_core
+        rclcpp::rclcpp
+        cv_bridge::cv_bridge
+        tf2_ros::tf2_ros
+        ${sensor_msgs_TARGETS}
+        ${geometry_msgs_TARGETS}
+        ${visualization_msgs_TARGETS}
     )
     target_compile_definitions(slamforge_ros_node PRIVATE SLAMFORGE_HAS_ROS2)
     set_project_warnings(slamforge_ros_node)

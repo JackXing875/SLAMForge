@@ -151,3 +151,35 @@ jobs:
             coverage.xml
             coverage.html
 
+  ros2:
+    name: "ROS 2 Humble node"
+    runs-on: ubuntu-22.04
+    container: ros:humble-ros-base
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ros-humble-cv-bridge \
+            ros-humble-tf2-ros \
+            ros-humble-visualization-msgs \
+            libceres-dev \
+            libeigen3-dev \
+            libopencv-dev \
+            libyaml-cpp-dev \
+            ninja-build
+
+      - name: Build node
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSLAMFORGE_BUILD_TESTS=OFF \
+            -DSLAMFORGE_BUILD_APPS=ON \
+            -DSLAMFORGE_BUILD_ROS2=ON
+          cmake --build build --target slamforge_ros_node
