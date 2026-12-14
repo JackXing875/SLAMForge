@@ -15,7 +15,7 @@ using namespace slamforge;
 namespace {
 
 std::filesystem::path WriteTempYAML(const std::string& name, const std::string& contents) {
-    const auto path = std::filesystem::temp_directory_path() / name;
+    std::filesystem::path path = std::filesystem::temp_directory_path() / name;
     std::ofstream(path) << contents;
     return path;
 }
