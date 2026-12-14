@@ -132,18 +132,25 @@ void LoopClosing::Run() {
                 // local BA.
                 auto graph_lock = map_.AcquireGraphLock();
 
-                // ── Step 1: Add to the detector database ───────────────────
-                detector_.Insert(kf);
+                std::shared_ptr<KeyFrame> candidate;
+                {
+                    const ScopedTimer timer(timing_, "loop.detect");
+                    // ── Step 1: Add to the detector database ───────────────
+                    detector_.Insert(kf);
 
-                // ── Step 2: Detect loop candidates ────────────────────────
-                auto candidate = detector_.Detect(kf, map_);
+                    // ── Step 2: Detect loop candidates ────────────────────
+                    candidate = detector_.Detect(kf, map_);
+                }
 
                 if (!candidate) {
                     continue;  // No candidate found
                 }
 
                 // ── Step 3: Verify geometrically ────────────────────────────
-                auto verification = verifier_.Verify(kf, candidate, map_);
+                const auto verification = [&] {
+                    const ScopedTimer timer(timing_, "loop.verify");
+                    return verifier_.Verify(kf, candidate, map_);
+                }();
 
                 if (!verification.valid) {
                     continue;  // Verification failed
@@ -191,6 +198,7 @@ void LoopClosing::AddPendingLoop(PendingLoop pending) {
 }
 
 void LoopClosing::SearchBestGlobalLoop() {
+    const ScopedTimer timer(timing_, "loop.global_search");
     {
         std::lock_guard<std::mutex> lock(correction_mutex_);
         if (final_search_done_) {
@@ -324,6 +332,7 @@ std::vector<LoopCorrection> LoopClosing::Corrections() const {
 }
 
 bool LoopClosing::ApplyCorrections() {
+    const ScopedTimer timer(timing_, "loop.correct");
     std::vector<PendingLoop> pending;
     {
         std::lock_guard<std::mutex> lock(correction_mutex_);

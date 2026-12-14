@@ -42,9 +42,17 @@ recorded it.
 
 | Dataset | Images | Preset |
 | ------- | ------ | ------ |
-| [EuRoC MAV](https://projects.asl.ethz.ch/datasets/doku.php?id=kmavvisualinertialdatasets) | `mav0/cam0/data/`, timestamps in `mav0/cam0/data.csv` | `config/euroc.yaml` |
-| [KITTI odometry](https://www.cvlibs.net/datasets/kitti/eval_odometry.php) | `sequences/XX/image_0/` | `config/kitti.yaml` |
+| [EuRoC MAV](https://projects.asl.ethz.ch/datasets/euroc-mav/) | `mav0/cam0/data/`, timestamps in `mav0/cam0/data.csv` | `config/euroc.yaml` |
+| [TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) | `rgb/`, timestamps in `rgb.txt` | `config/tum_fr1.yaml`, `tum_fr2.yaml`, `tum_fr3.yaml` |
+| [KITTI odometry](https://www.cvlibs.net/datasets/kitti/eval_odometry.php) | `sequences/XX/image_0/`, timestamps in `times.txt` | `config/kitti.yaml` (00–02), `kitti_03.yaml`, `kitti_04-12.yaml` |
 | [TUM monoVO](https://cvg.cit.tum.de/data/datasets/mono-dataset) | rectified images | `config/tum_mono_sequence01_rectified.yaml` |
+
+`tools/download_datasets.py` fetches EuRoC and TUM RGB-D sequences into `./datasets`:
+
+```bash
+python3 tools/download_datasets.py euroc MH_01_easy
+python3 tools/download_datasets.py tum fr1_xyz
+```
 
 For your own camera, copy `config/default.yaml` and replace the camera block with your
 calibration (for example from OpenCV's `calibrateCamera` or Kalibr):
@@ -108,7 +116,18 @@ python3 tools/plot_trajectory.py trajectory.txt --groundtruth groundtruth.txt
 ```
 
 EuRoC ground truth (`mav0/state_groundtruth_estimate0/data.csv`) can be read with
-`--groundtruth-format euroc`.
+`--groundtruth-format euroc`; it tracks the IMU rather than the camera, which
+`tools/benchmark.py` accounts for.
+
+For the downloaded datasets, `tools/benchmark.py` does all of this in one step and adds frames
+tracked, scale drift and run time:
+
+```bash
+python3 tools/benchmark.py tum fr1_xyz --cli build/apps/slamforge_cli
+```
+
+Add `--timing` to the CLI to see where the time goes; [docs/benchmarks.md](benchmarks.md)
+explains the table and the benchmark methodology.
 
 ## Next steps
 

@@ -1,10 +1,11 @@
 # =============================================================================
-# SLAMForge — KITTI odometry dataset configuration
+# SLAMForge — KITTI odometry dataset configuration, sequences 00 to 02
 # =============================================================================
 # KITTI odometry benchmark: stereo camera, grayscale images at 10 Hz.
 # Image resolution: 1241x376 (after rectification).
 #
-# Uses rectified grayscale left-camera images as monocular input.
+# Uses rectified grayscale left-camera images as monocular input.  Sequence 03
+# and sequences 04 to 12 use kitti_03.yaml and kitti_04-12.yaml.
 
 camera:
   width: 1241

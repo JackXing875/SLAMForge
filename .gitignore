@@ -3,6 +3,10 @@ build/
 build_clang/
 build_lint/
 
+# Downloaded benchmark data (tools/download_datasets.py) and results
+datasets/
+benchmark-results/
+
 # IDE
 .vscode/
 .idea/

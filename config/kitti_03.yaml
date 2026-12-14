@@ -1,0 +1,48 @@
+# =============================================================================
+# SLAMForge — KITTI odometry dataset configuration, sequence 03
+# =============================================================================
+# KITTI odometry benchmark: stereo camera, grayscale images at 10 Hz.
+# Image resolution: 1242x375 (after rectification).
+#
+# Uses rectified grayscale left-camera images as monocular input.
+
+camera:
+  width: 1242
+  height: 375
+  fx: 721.538
+  fy: 721.538
+  cx: 609.559
+  cy: 172.854
+  k1: 0.0   # KITTI images are already rectified
+  k2: 0.0
+  p1: 0.0
+  p2: 0.0
+  k3: 0.0
+
+orb:
+  num_features: 1200
+  scale_factor: 1.2
+  num_levels: 8
+  ini_threshold: 20
+  min_threshold: 7
+  patch_size: 31
+
+tracking:
+  min_features_for_tracking: 50
+  max_frames_between_kf: 40
+  min_frames_between_kf: 5
+  max_reprojection_error: 4.0
+  min_parallax_deg: 1.0
+
+mapping:
+  sliding_window_size: 20
+  min_observations: 3
+  max_reprojection_error: 4.0
+
+loop_closing:
+  enabled: false
+  min_match_ratio: 0.03
+  min_frame_separation: 500
+  min_consecutive_loops: 3
+
+output_format: "kitti"

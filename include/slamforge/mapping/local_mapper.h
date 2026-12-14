@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "slamforge/core/config.h"
+#include "slamforge/core/timing.h"
 #include "slamforge/core/types.h"
 
 namespace slamforge {
@@ -68,6 +69,9 @@ public:
     /// Used by deterministic offline/video processing at keyframe boundaries.
     void WaitUntilIdle();
 
+    /// @brief Wall time spent in each mapping stage so far.
+    const TimingStats& Timing() const { return timing_; }
+
 private:
     // ── Main loop ───────────────────────────────────────────────────────
 
@@ -118,6 +122,7 @@ private:
     std::atomic<bool> running_{false};
     bool stop_requested_ = false;  // Guarded by mutex_.
     std::atomic<bool> is_finished_{false};
+    TimingStats timing_;
 
     // Current processing state
     std::shared_ptr<KeyFrame> current_kf_;

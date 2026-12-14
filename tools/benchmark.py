@@ -1,311 +1,266 @@
 #!/usr/bin/env python3
-"""Batch benchmarking tool for SLAMForge.
-
-Runs SLAMForge on multiple dataset sequences, computes ATE and RPE for each,
-and produces a summary table and CSV report.
+"""Run SLAMForge on public benchmark sequences and evaluate the trajectories.
 
 Usage:
-    python tools/benchmark.py --dataset-dir /data/kitti --config config/kitti.yaml \\
-        --sequences 00 01 02 03 04 05 06 07 08 09 10
-    python tools/benchmark.py --dataset-dir /data/tum --config config/tum.yaml \\
-        --format tum --pattern "rgbd_dataset_freiburg*"
+    python3 tools/benchmark.py tum fr1_xyz fr3_long_office_household
+    python3 tools/benchmark.py euroc all --jobs 4
+    python3 tools/benchmark.py kitti 00 05 07 --cli build/apps/slamforge_cli
+
+Sequences are read from the data directory that download_datasets.py fills
+(--data-dir, $SLAMFORGE_DATA or ./datasets).  Each run uses the configuration
+shipped for its camera (see tools/dataset_registry.py) in reproducible offline
+mode, and is evaluated against ground truth converted to camera poses:
+
+  frames tracked   poses written / frames in the sequence
+  ATE RMSE         after Sim(3) alignment of all tracked poses (meters)
+  RPE RMSE         translation drift over 1 s, after the same alignment (meters)
+  scale drift      max / min Sim(3) scale over six windows along the trajectory
+  run time         wall time of the whole run, including image decoding
+
+Results go to --out (default benchmark-results/<dataset>): per-sequence
+trajectory, log and stats, plus results.json, results.csv and results.md.
 """
+
+from __future__ import annotations
 
 import argparse
 import csv
 import json
+import math
+import os
+import platform
+import re
 import subprocess
 import sys
-import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
-from trajectory_io import (
-    FORMAT_REGISTRY,
-    align_trajectory,
-    associate_trajectories,
-    compute_ate,
-    compute_rpe,
-    load_trajectory_full,
+import numpy as np
+
+from dataset_registry import (
+    DATASETS,
+    LICENSES,
+    REPO_ROOT,
+    Sequence,
+    canonical_name,
+    default_data_dir,
+    locate,
 )
+from trajectory_io import evaluate_trajectory
+
+TIMEOUT_S = 4 * 3600
 
 
-def find_sequences(dataset_dir: Path, pattern: str = "*") -> list[Path]:
-    """Find dataset sequences matching a glob pattern."""
-    matches = sorted(dataset_dir.glob(pattern))
-    return [m for m in matches if m.is_dir()]
+# ── Ground truth as camera poses in TUM format ─────────────────────────────────
+
+def _quat_to_rot(qx: float, qy: float, qz: float, qw: float) -> np.ndarray:
+    n = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+    x, y, z, w = qx / n, qy / n, qz / n, qw / n
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
 
 
-def run_slam(
-    slamforge_bin: str,
-    config_path: str,
-    input_dir: str,
-    output_path: str,
-    extra_args: Optional[list[str]] = None,
-) -> tuple[bool, str]:
-    """Run slamforge_cli on a sequence. Returns (success, stdout)."""
-    cmd = [
-        slamforge_bin, "run",
-        "--config", config_path,
-        "--input", input_dir,
-        "--output", output_path,
-    ]
-    if extra_args:
-        cmd.extend(extra_args)
+def _rot_to_quat(R: np.ndarray) -> tuple[float, float, float, float]:
+    """Rotation matrix to (qx, qy, qz, qw)."""
+    trace = R[0, 0] + R[1, 1] + R[2, 2]
+    if trace > 0:
+        s = math.sqrt(trace + 1.0) * 2
+        return ((R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s, s / 4)
+    if R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
+        s = math.sqrt(1.0 + R[0, 0] - R[1, 1] - R[2, 2]) * 2
+        return (s / 4, (R[0, 1] + R[1, 0]) / s, (R[0, 2] + R[2, 0]) / s, (R[2, 1] - R[1, 2]) / s)
+    if R[1, 1] > R[2, 2]:
+        s = math.sqrt(1.0 + R[1, 1] - R[0, 0] - R[2, 2]) * 2
+        return ((R[0, 1] + R[1, 0]) / s, s / 4, (R[1, 2] + R[2, 1]) / s, (R[0, 2] - R[2, 0]) / s)
+    s = math.sqrt(1.0 + R[2, 2] - R[0, 0] - R[1, 1]) * 2
+    return ((R[0, 2] + R[2, 0]) / s, (R[1, 2] + R[2, 1]) / s, s / 4, (R[1, 0] - R[0, 1]) / s)
 
+
+def _write_tum(path: Path, rows: list[tuple[float, np.ndarray, np.ndarray]]) -> None:
+    with path.open("w") as out:
+        out.write("# timestamp tx ty tz qx qy qz qw (camera to world)\n")
+        for stamp, position, rotation in rows:
+            q = _rot_to_quat(rotation)
+            out.write(f"{stamp:.9f} {position[0]:.9f} {position[1]:.9f} {position[2]:.9f} "
+                      f"{q[0]:.9f} {q[1]:.9f} {q[2]:.9f} {q[3]:.9f}\n")
+
+
+def _euroc_body_to_camera(sensor_yaml: Path) -> np.ndarray:
+    """T_BS of cam0: the camera pose in the body (IMU) frame."""
+    match = re.search(r"T_BS:.*?data:\s*\[([^\]]*)\]", sensor_yaml.read_text(), re.S)
+    if not match:
+        raise ValueError(f"no T_BS in {sensor_yaml}")
+    return np.array([float(v) for v in match.group(1).replace("\n", " ").split(",")]).reshape(4, 4)
+
+
+def prepare_groundtruth(seq: Sequence, out: Path) -> Path:
+    """Write the ground truth as camera-to-world poses in TUM format (seconds)."""
+    path = out / "groundtruth.tum"
+    if seq.dataset == "tum":
+        return seq.groundtruth  # already camera poses in TUM format
+    rows = []
+    if seq.dataset == "euroc":
+        # The ground truth tracks the body (IMU) frame; move it to cam0.
+        T_BS = _euroc_body_to_camera(seq.images.parent / "sensor.yaml")
+        data = np.atleast_2d(np.loadtxt(seq.groundtruth, delimiter=",", comments="#"))
+        for row in data:
+            R_WB = _quat_to_rot(row[5], row[6], row[7], row[4])  # file stores qw first
+            rows.append((row[0] * 1e-9, row[1:4] + R_WB @ T_BS[:3, 3], R_WB @ T_BS[:3, :3]))
+    else:  # kitti: camera-0 poses, one per frame, timestamps in times.txt
+        poses = np.loadtxt(seq.groundtruth).reshape(-1, 3, 4)
+        stamps = np.loadtxt(seq.timestamps).reshape(-1)
+        if len(poses) != len(stamps):
+            raise ValueError(f"{seq.groundtruth}: {len(poses)} poses for {len(stamps)} frames")
+        rows = [(float(t), pose[:, 3], pose[:, :3]) for t, pose in zip(stamps, poses)]
+    _write_tum(path, rows)
+    return path
+
+
+# ── Running and evaluating ─────────────────────────────────────────────────────
+
+def count_frames(seq: Sequence) -> int:
+    return sum(1 for p in seq.images.iterdir() if p.suffix.lower() in (".png", ".jpg"))
+
+
+def run_sequence(seq: Sequence, cli: Path, out: Path) -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    row = {"dataset": seq.dataset, "sequence": seq.name, "config": seq.config.name,
+           "status": "ok"}
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=3600,  # 1 hour max per sequence
-        )
-        return result.returncode == 0, result.stdout
+        groundtruth = prepare_groundtruth(seq, out)
+        row["frames"] = count_frames(seq)
+        cmd = [str(cli), "run", "--config", str(seq.config), "--input", str(seq.images),
+               "--timestamps", str(seq.timestamps), "--output", str(out / "trajectory.tum"),
+               "--output-format", "tum", "--stats", str(out / "stats.json")]
+        with (out / "log.txt").open("w") as log:
+            result = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=TIMEOUT_S, check=False)
+        if result.returncode != 0:
+            row["status"] = f"exit code {result.returncode}"
+            return row
+        stats = json.loads((out / "stats.json").read_text())
+        row.update(poses=stats["poses"], keyframes=stats["keyframes"],
+                   loops=stats["loops_closed"], time_s=stats["wall_time_s"],
+                   fps=stats["frames"] / max(stats["wall_time_s"], 1e-9))
+        row["tracked"] = stats["poses"] / row["frames"] if row["frames"] else 0.0
+        try:
+            metrics = evaluate_trajectory(str(out / "trajectory.tum"), str(groundtruth),
+                                          num_frames=row["frames"])
+        except ValueError as error:  # too few poses, or no motion to align
+            row["status"] = f"not evaluated: {error}"
+            return row
+        row.update(matched=metrics["matched"], ate_m=metrics["ate"]["rmse"],
+                   rpe_1s_m=metrics["rpe_1s"]["rmse"], scale_drift=metrics["scale_drift"],
+                   gt_length_m=metrics["gt_path_length"])
     except subprocess.TimeoutExpired:
-        return False, "TIMEOUT"
-    except FileNotFoundError:
-        return False, f"Binary not found: {slamforge_bin}"
+        row["status"] = "timeout"
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
+        row["status"] = f"error: {error}"
+    return row
 
 
-def evaluate_sequence(
-    est_path: str,
-    gt_path: str,
-    estimated_format: str = "tum",
-    groundtruth_format: str = "tum",
-    max_time_difference: float = 0.02,
-) -> dict:
-    """Evaluate a single sequence: load, align, compute ATE + RPE."""
-    try:
-        est, est_timestamps, _ = load_trajectory_full(est_path, estimated_format)
-        gt, gt_timestamps, _ = load_trajectory_full(gt_path, groundtruth_format)
-        est, gt = associate_trajectories(
-            est, est_timestamps, gt, gt_timestamps, max_time_difference
-        )
-    except Exception as e:
-        return {"error": str(e)}
+def _fmt(value, spec: str, suffix: str = "") -> str:
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return "—"
+    return format(value, spec) + suffix
 
-    min_len = len(est)
 
-    if min_len < 2:
-        return {"error": "Too few poses"}
+def markdown_table(rows: list[dict]) -> str:
+    lines = ["| Sequence | Frames | Tracked | ATE RMSE (m) | RPE 1 s (m) | Scale drift | "
+             "Keyframes | Run time (s) | Status |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+    for r in rows:
+        lines.append(
+            f"| {r['sequence']} | {_fmt(r.get('frames'), 'd')} | {_fmt(r.get('tracked'), '.1%')} | "
+            f"{_fmt(r.get('ate_m'), '.3f')} | {_fmt(r.get('rpe_1s_m'), '.3f')} | "
+            f"{_fmt(r.get('scale_drift'), '.2f', '×')} | {_fmt(r.get('keyframes'), 'd')} | "
+            f"{_fmt(r.get('time_s'), '.1f')} | {r['status']} |")
+    return "\n".join(lines) + "\n"
 
-    try:
-        est_aligned = align_trajectory(est, gt)
-        ate = compute_ate(est_aligned, gt)
-        rpe = compute_rpe(est_aligned, gt, delta=1)
-        rpe_10 = compute_rpe(est_aligned, gt, delta=10)
-    except ValueError as error:
-        return {"error": str(error)}
 
+def environment(cli: Path) -> dict:
+    def capture(cmd: list[str]) -> str:
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, check=False,
+                                  cwd=REPO_ROOT).stdout.strip()
+        except OSError:
+            return ""
+    cpu = platform.processor()
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        match = re.search(r"model name\s*:\s*(.+)", cpuinfo.read_text())
+        cpu = match.group(1).strip() if match else cpu
     return {
-        "frames": min_len,
-        "ate_rmse": ate["rmse"],
-        "ate_mean": ate["mean"],
-        "ate_median": ate["median"],
-        "rpe_rmse": rpe["rmse"],
-        "rpe_rmse_10f": rpe_10["rmse"],
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "commit": capture(["git", "describe", "--always", "--dirty"]),
+        "slamforge": (capture([str(cli), "--version"]).splitlines() or [""])[0],
+        "cpu": cpu,
+        "os": platform.platform(),
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Batch benchmark SLAMForge across multiple dataset sequences"
-    )
-    parser.add_argument(
-        "--dataset-dir", required=True, help="Root directory of the dataset"
-    )
-    parser.add_argument(
-        "--config", required=True, help="Path to YAML configuration file"
-    )
-    parser.add_argument(
-        "--sequences",
-        nargs="+",
-        help="Specific sequence names/subdirs to run (space-separated)",
-    )
-    parser.add_argument(
-        "--pattern", default="*", help="Glob pattern to discover sequences"
-    )
-    parser.add_argument(
-        "--format",
-        choices=list(FORMAT_REGISTRY.keys()),
-        default="tum",
-        help="Default trajectory format for both estimate and ground truth",
-    )
-    parser.add_argument(
-        "--estimated-format",
-        choices=list(FORMAT_REGISTRY.keys()),
-        help="Estimated trajectory format (overrides --format)",
-    )
-    parser.add_argument(
-        "--groundtruth-format",
-        choices=list(FORMAT_REGISTRY.keys()),
-        help="Ground-truth trajectory format (overrides --format)",
-    )
-    parser.add_argument(
-        "--max-time-difference",
-        type=float,
-        default=0.02,
-        help="Maximum timestamp difference in seconds for TUM/EuRoC association",
-    )
-    parser.add_argument(
-        "--slamforge-bin",
-        default="build/apps/slamforge_cli",
-        help="Path to slamforge_cli binary",
-    )
-    parser.add_argument(
-        "--output-dir",
-        default="benchmark_results",
-        help="Directory for output trajectories and results",
-    )
-    parser.add_argument(
-        "--gt-subdir",
-        default="",
-        help="Subdirectory within each sequence containing groundtruth.txt",
-    )
-    parser.add_argument(
-        "--gt-filename",
-        default="groundtruth.txt",
-        help="Ground truth filename",
-    )
-    parser.add_argument(
-        "--image-subdir",
-        default="image_0",
-        help="Subdirectory containing input images",
-    )
-    parser.add_argument(
-        "--csv", default="benchmark_results.csv", help="Output CSV summary file"
-    )
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("dataset", choices=list(DATASETS))
+    parser.add_argument("sequences", nargs="*", default=["all"],
+                        help="sequence names (default: all)")
+    parser.add_argument("--data-dir", type=Path, default=default_data_dir())
+    parser.add_argument("--cli", type=Path, default=REPO_ROOT / "build" / "apps" / "slamforge_cli",
+                        help="slamforge_cli executable (default: build/apps/slamforge_cli)")
+    parser.add_argument("--out", type=Path, help="results directory "
+                        "(default: benchmark-results/<dataset>)")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="sequences to run in parallel (each run uses two threads)")
     args = parser.parse_args()
-    estimated_format = args.estimated_format or args.format
-    groundtruth_format = args.groundtruth_format or args.format
 
-    dataset_dir = Path(args.dataset_dir)
-    if not dataset_dir.is_dir():
-        print(f"Error: dataset directory not found: {dataset_dir}")
-        sys.exit(1)
+    if not args.cli.exists():
+        parser.error(f"{args.cli} not found; build the CLI or pass --cli")
+    names = DATASETS[args.dataset] if args.sequences == ["all"] else \
+        [canonical_name(args.dataset, s) for s in args.sequences]
+    sequences = [locate(args.dataset, n, args.data_dir) for n in names]
+    available = [s for s in sequences if not s.missing()]
+    for seq in sequences:
+        if seq.missing():
+            print(f"skipping {seq.dataset}/{seq.name}: missing {seq.missing()[0]}")
+    if not available:
+        print("No sequences to run.  Download them with tools/download_datasets.py "
+              "(KITTI: see docs/benchmarks.md).")
+        return 1
 
-    # Discover sequences
-    if args.sequences:
-        sequences = [dataset_dir / s for s in args.sequences]
-    else:
-        sequences = find_sequences(dataset_dir, args.pattern)
+    out_root = args.out or Path("benchmark-results") / args.dataset
+    out_root.mkdir(parents=True, exist_ok=True)
+    print(f"Running {len(available)} {args.dataset} sequence(s), {args.jobs} at a time")
 
-    if not sequences:
-        print(f"No sequences found in {dataset_dir}")
-        sys.exit(1)
+    def job(seq: Sequence) -> dict:
+        row = run_sequence(seq, args.cli.resolve(), out_root / seq.name)
+        print(f"  {seq.name}: {row['status']}"
+              + (f", ATE {row['ate_m']:.3f} m, tracked {row['tracked']:.1%}"
+                 if "ate_m" in row else ""), flush=True)
+        return row
 
-    print(f"Found {len(sequences)} sequences to benchmark")
-    print(f"SLAMForge binary: {args.slamforge_bin}")
-    print(f"Config: {args.config}")
-    print()
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        rows = list(pool.map(job, available))
 
-    # Prepare output
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    results = []
-    total_start = time.time()
-
-    for seq_path in sequences:
-        seq_name = seq_path.name
-        print(f"[{seq_name}] Running...", end=" ", flush=True)
-
-        # Input images
-        image_dir = seq_path / args.image_subdir
-        if not image_dir.is_dir():
-            print(f"SKIP (no image dir: {image_dir})")
-            continue
-
-        # Output trajectory
-        traj_out = output_dir / f"{seq_name}.txt"
-
-        # Run
-        ok, stdout = run_slam(
-            args.slamforge_bin,
-            args.config,
-            str(image_dir),
-            str(traj_out),
-            ["--output-format", estimated_format],
-        )
-
-        if not ok:
-            print(f"FAILED")
-            results.append({"sequence": seq_name, "status": "FAILED", "error": stdout.strip().split("\n")[-1] if stdout else "Unknown"})
-            continue
-
-        # Evaluate against ground truth
-        gt_path = (seq_path / args.gt_subdir / args.gt_filename) if args.gt_subdir else (seq_path / args.gt_filename)
-        if gt_path.exists():
-            eval_result = evaluate_sequence(
-                str(traj_out),
-                str(gt_path),
-                estimated_format,
-                groundtruth_format,
-                args.max_time_difference,
-            )
-            if "error" in eval_result:
-                print(f"DONE (eval error: {eval_result['error']})")
-                results.append({"sequence": seq_name, "status": "EVAL_ERROR", **eval_result})
-            else:
-                print(f"DONE (ATE={eval_result['ate_rmse']:.3f}m, RPE={eval_result['rpe_rmse']:.3f}m)")
-                results.append({"sequence": seq_name, "status": "OK", **eval_result})
-        else:
-            print(f"DONE (no GT at {gt_path})")
-            results.append({"sequence": seq_name, "status": "NO_GT"})
-
-    total_elapsed = time.time() - total_start
-
-    # ── Summary table ──────────────────────────────────────────────────────
-    print("\n" + "═" * 80)
-    print("  SLAMForge Benchmark Summary")
-    print("═" * 80)
-    header = f"  {'Sequence':<20s} {'Status':<10s} {'Frames':>8s} {'ATE':>8s} {'RPE':>8s} {'RPE10':>8s}"
-    print(header)
-    print("  " + "-" * 70)
-
-    ok_results = [r for r in results if r.get("status") == "OK"]
-    for r in results:
-        status = r.get("status", "???")
-        if status == "OK":
-            print(f"  {r['sequence']:<20s} {status:<10s} {r['frames']:>8d} "
-                  f"{r['ate_rmse']:>7.3f}m {r['rpe_rmse']:>7.3f}m {r['rpe_rmse_10f']:>7.3f}m")
-        else:
-            print(f"  {r['sequence']:<20s} {status:<10s} {'—':>8s} {'—':>8s} {'—':>8s} {'—':>8s}")
-
-    print("═" * 80)
-
-    if ok_results:
-        avg_ate = sum(r["ate_rmse"] for r in ok_results) / len(ok_results)
-        avg_rpe = sum(r["rpe_rmse"] for r in ok_results) / len(ok_results)
-        print(f"  Average ATE:  {avg_ate:.3f} m  (n={len(ok_results)})")
-        print(f"  Average RPE:  {avg_rpe:.3f} m")
-        print(f"  Total time:   {total_elapsed:.0f} s")
-    print("═" * 80)
-
-    # ── Save CSV ───────────────────────────────────────────────────────────
-    csv_path = output_dir / args.csv
-    if results:
-        with open(csv_path, "w", newline="") as f:
-            fieldnames = ["sequence", "status", "frames", "ate_rmse", "ate_mean",
-                          "ate_median", "rpe_rmse", "rpe_rmse_10f", "error"]
-            writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
-            writer.writeheader()
-            writer.writerows(results)
-        print(f"\nResults saved to: {csv_path}")
-
-    # ── Save JSON ──────────────────────────────────────────────────────────
-    json_path = output_dir / "benchmark_results.json"
-    with open(json_path, "w") as f:
-        json.dump({
-            "config": args.config,
-            "dataset_dir": str(dataset_dir),
-            "estimated_format": estimated_format,
-            "groundtruth_format": groundtruth_format,
-            "elapsed_s": total_elapsed,
-            "results": results,
-        }, f, indent=2)
-    print(f"JSON report: {json_path}")
+    report = {"environment": environment(args.cli), "license": LICENSES[args.dataset],
+              "results": rows}
+    (out_root / "results.json").write_text(json.dumps(report, indent=2) + "\n")
+    fields = ["dataset", "sequence", "config", "frames", "poses", "matched", "tracked", "ate_m",
+              "rpe_1s_m", "scale_drift", "gt_length_m", "keyframes", "loops", "time_s", "fps",
+              "status"]
+    with (out_root / "results.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    table = markdown_table(rows)
+    (out_root / "results.md").write_text(table)
+    print("\n" + table)
+    print(f"Results written to {out_root}{os.sep}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

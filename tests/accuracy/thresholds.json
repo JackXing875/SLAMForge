@@ -1,0 +1,8 @@
+{
+  "frames": 180,
+  "drift_window": 30,
+  "min_tracked_ratio": 0.97,
+  "max_ate_rmse_m": 1.3,
+  "max_scale_drift": 9.0,
+  "min_loops_closed": 1
+}

@@ -11,6 +11,7 @@
 
 #include "slamforge/core/config.h"
 #include "slamforge/core/map.h"
+#include "slamforge/core/timing.h"
 #include "slamforge/core/types.h"
 #include "slamforge/tracking/initializer.h"
 
@@ -85,6 +86,9 @@ public:
     int NumTrackedPoints() const { return num_tracked_points_; }
     int NumKeyFrames() const { return static_cast<int>(map_.KeyFrameCount()); }
 
+    /// @brief Wall time spent in each tracking stage so far.
+    const TimingStats& Timing() const { return timing_; }
+
     /// @brief Publish the optimized current-keyframe pose back into tracking
     /// after deterministic local-mapping synchronization.
     std::optional<SE3> SynchronizeCurrentPoseFromMap();
@@ -129,11 +133,15 @@ private:
     int num_tracked_points_ = 0;
     int frames_since_last_kf_ = 0;
     bool used_relative_motion_ = false;
+    TimingStats timing_;
 
     mapping::LocalMapper* local_mapper_ = nullptr;
     loop_closing::LoopClosing* loop_closing_ = nullptr;
 
     // ── Tracking sub-methods ───────────────────────────────────────────────
+
+    /// @brief Attempt monocular initialization with the current frame.
+    InitializationResult Initialize();
 
     /// @brief Predict pose from constant-velocity model, project last frame's
     ///        map points into current frame, and optimize via PnP.

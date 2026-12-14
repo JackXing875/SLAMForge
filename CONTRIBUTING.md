@@ -25,7 +25,10 @@ and `-DSLAMFORGE_BUILD_BENCHMARKS=ON`.
 
 ## Before you open a pull request
 
-1. **Tests pass**: `ctest --test-dir build --output-on-failure`.
+1. **Tests pass**: `ctest --test-dir build --output-on-failure`. This includes the accuracy
+   gate (`ctest -L accuracy`, about 40 seconds in a Release build), which replays a synthetic
+   loop and fails when frames tracked, ATE, scale drift or loop closure regress, or when two
+   runs differ. Skip it during quick iterations with `ctest -LE accuracy`.
 2. **New behavior is tested**: C++ tests live in `tests/unit/` (GoogleTest, one executable per
    file), binding tests in `tests/python/`.
 3. **Formatting is clean**: CI uses clang-format 14 with the repository's `.clang-format`:
@@ -42,9 +45,10 @@ and `-DSLAMFORGE_BUILD_BENCHMARKS=ON`.
        --output after.txt --map-output after.ply
    cmp before.txt after.txt && cmp before.ply after.ply
    ```
-   If outputs change on purpose, include ATE and RPE before and after
-   (`tools/evaluate_ate.py`, `tools/evaluate_rpe.py`) for at least one sequence with ground
-   truth in the pull request description.
+   If outputs change on purpose, include the accuracy gate's table and the public benchmark
+   results before and after (`tools/benchmark.py`, see
+   [docs/benchmarks.md](docs/benchmarks.md)) in the pull request description. When the gate's
+   numbers improve, tighten `tests/accuracy/thresholds.json` in the same pull request.
 
 ## Code style
 
@@ -75,8 +79,9 @@ apps/                CLI, ROS 2 node, Qt desktop application
 pybind/              Python bindings and packaging
 tests/unit/          GoogleTest unit tests
 tests/python/        Python tests
+tests/accuracy/      Synthetic-loop renderer and the accuracy gate
 tests/bench/         Google Benchmark micro-benchmarks
-tools/               Trajectory evaluation and benchmarking scripts
+tools/               Dataset download, benchmark and trajectory evaluation scripts
 config/              YAML presets
 docs/                Documentation
 ```

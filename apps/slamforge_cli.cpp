@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -272,9 +273,61 @@ struct RunOptions {
     std::string depth_model_path;
     std::string output_format;  ///< Empty: use the configuration's format.
     std::string timestamp_path;
+    std::string stats_path;  ///< Optional JSON run summary with per-stage timing.
+    bool print_timing = false;
     bool verbose = false;
     double fps = 30.0;
 };
+
+/// Counts reported in the run summary and the --stats file.
+struct RunSummary {
+    int frames = 0;
+    size_t poses = 0;
+    int initialization_frames = 0;
+    int lost_frames = 0;
+    int keyframes = 0;
+    size_t map_points = 0;
+    int loops_closed = 0;
+    double wall_time_s = 0.0;
+};
+
+void PrintTiming(const std::vector<slamforge::StageTiming>& stages) {
+    std::cout << "\n  Stage                         Calls   Total s   Mean ms    Max ms\n";
+    for (const auto& stage : stages) {
+        std::cout << "  " << std::left << std::setw(28) << stage.name << std::right << std::setw(7)
+                  << stage.count << std::fixed << std::setprecision(2) << std::setw(10)
+                  << stage.total_ms / 1000.0 << std::setw(10) << stage.MeanMs() << std::setw(10)
+                  << stage.max_ms << "\n";
+    }
+}
+
+/// Write the run summary and per-stage timing as JSON for benchmark scripts.
+bool WriteStats(const std::string& path, const RunSummary& summary,
+                const std::vector<slamforge::StageTiming>& stages) {
+    std::ofstream out(path);
+    if (!out) {
+        return false;
+    }
+    out << std::setprecision(6) << std::fixed;
+    out << "{\n"
+        << "  \"frames\": " << summary.frames << ",\n"
+        << "  \"poses\": " << summary.poses << ",\n"
+        << "  \"initialization_frames\": " << summary.initialization_frames << ",\n"
+        << "  \"lost_frames\": " << summary.lost_frames << ",\n"
+        << "  \"keyframes\": " << summary.keyframes << ",\n"
+        << "  \"map_points\": " << summary.map_points << ",\n"
+        << "  \"loops_closed\": " << summary.loops_closed << ",\n"
+        << "  \"wall_time_s\": " << summary.wall_time_s << ",\n"
+        << "  \"timing\": [";
+    for (size_t i = 0; i < stages.size(); ++i) {
+        const auto& stage = stages[i];
+        out << (i == 0 ? "\n" : ",\n") << "    {\"name\": \"" << stage.name
+            << "\", \"count\": " << stage.count << ", \"total_ms\": " << stage.total_ms
+            << ", \"mean_ms\": " << stage.MeanMs() << ", \"max_ms\": " << stage.max_ms << "}";
+    }
+    out << "\n  ]\n}\n";
+    return static_cast<bool>(out);
+}
 
 const char* StateLabel(slamforge::tracking::TrackingState state) {
     switch (state) {
@@ -403,6 +456,7 @@ int RunSlam(const RunOptions& options) {
     int initialization_count = 0;
     double timestamp = 0.0;
     const double dt = 1.0 / effective_fps;
+    const auto start_time = std::chrono::steady_clock::now();
 
     for (int i = 0;; ++i) {
         cv::Mat image;
@@ -453,6 +507,7 @@ int RunSlam(const RunOptions& options) {
     // ── Stop background workers ────────────────────────────────────────────
     std::fprintf(stderr, "Finalizing map and checking loop closures...\n");
     slam.Shutdown();
+    const std::chrono::duration<double> wall_time = std::chrono::steady_clock::now() - start_time;
     if (options.verbose)
         std::cout << "Background mapping/loop-closing threads stopped\n";
 
@@ -535,7 +590,29 @@ int RunSlam(const RunOptions& options) {
         std::cout << "  Dense map:  " << options.dense_output_path << " ("
                   << dense_result.point_count << " points)\n";
     }
+    std::cout << "  Run time:   " << std::fixed << std::setprecision(1) << wall_time.count()
+              << " s (" << static_cast<double>(frame_count) / wall_time.count() << " frames/s)\n";
     std::cout << "══════════════════════════════════════════════\n";
+
+    const std::vector<slamforge::StageTiming> timing = slam.Timing();
+    if (options.print_timing) {
+        PrintTiming(timing);
+    }
+    if (!options.stats_path.empty()) {
+        RunSummary summary;
+        summary.frames = frame_count;
+        summary.poses = trajectory.size();
+        summary.initialization_frames = initialization_count;
+        summary.lost_frames = lost_count;
+        summary.keyframes = slam.NumKeyFrames();
+        summary.map_points = slam.NumMapPoints();
+        summary.loops_closed = slam.NumLoopsClosed();
+        summary.wall_time_s = wall_time.count();
+        if (!WriteStats(options.stats_path, summary, timing)) {
+            std::cerr << "Error: failed to write " << options.stats_path << "\n";
+            return EXIT_FAILURE;
+        }
+    }
     return EXIT_SUCCESS;
 }
 
@@ -571,6 +648,9 @@ int main(int argc, char* argv[]) {
                     "Timestamp file for an image sequence (TUM rgb.txt, EuRoC data.csv, or one "
                     "value per image)")
         ->check(CLI::ExistingFile);
+    run->add_option("--stats", options.stats_path,
+                    "Write a JSON run summary with per-stage timing (for benchmark scripts)");
+    run->add_flag("--timing", options.print_timing, "Print wall time per pipeline stage");
     run->add_flag("--verbose", options.verbose, "Verbose per-frame output");
     run->add_option("--fps", options.fps, "Frame rate override for image sequences")
         ->capture_default_str();

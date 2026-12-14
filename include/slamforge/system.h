@@ -14,6 +14,7 @@
 
 #include "slamforge/core/camera.h"
 #include "slamforge/core/config.h"
+#include "slamforge/core/timing.h"
 #include "slamforge/core/types.h"
 #include "slamforge/tracking/tracker.h"
 
@@ -85,6 +86,14 @@ public:
     [[nodiscard]] std::size_t NumMapPoints() const;
     [[nodiscard]] int NumLoopsClosed() const;
 
+    /// @brief Wall time spent in each pipeline stage so far.
+    ///
+    /// Stage names start with their component: "tracking.", "mapping.",
+    /// "loop." or "system.".  tracking.total covers one TrackMonocular() call
+    /// except system.wait_for_mapping, the time an offline System waits for
+    /// local mapping at keyframes; system.finalize covers Shutdown().
+    [[nodiscard]] std::vector<StageTiming> Timing() const;
+
     [[nodiscard]] const Map& GetMap() const;
     [[nodiscard]] const Camera& GetCamera() const { return camera_; }
     [[nodiscard]] const SystemConfig& Config() const { return config_; }
@@ -99,6 +108,7 @@ private:
     std::unique_ptr<loop_closing::LoopClosing> loop_closing_;
 
     std::vector<StampedPose> tracked_poses_;
+    TimingStats timing_;
     int synchronized_keyframes_ = 0;
     bool shut_down_ = false;
 };

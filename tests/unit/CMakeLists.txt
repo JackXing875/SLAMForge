@@ -21,6 +21,7 @@ set(UNIT_TEST_SOURCES
     test_dense_mapper.cpp
     test_loop_closing.cpp
     test_system.cpp
+    test_timing.cpp
 )
 
 foreach(test_src ${UNIT_TEST_SOURCES})

@@ -328,6 +328,23 @@ PYBIND11_MODULE(_slamforge, m) {
         .def_property_readonly("num_map_points", &slamforge::System::NumMapPoints)
         .def_property_readonly("num_loops_closed", &slamforge::System::NumLoopsClosed)
         .def(
+            "timing",
+            [](const slamforge::System& system) {
+                py::list stages;
+                for (const slamforge::StageTiming& stage : system.Timing()) {
+                    py::dict entry;
+                    entry["name"] = stage.name;
+                    entry["count"] = stage.count;
+                    entry["total_ms"] = stage.total_ms;
+                    entry["mean_ms"] = stage.MeanMs();
+                    entry["max_ms"] = stage.max_ms;
+                    stages.append(entry);
+                }
+                return stages;
+            },
+            "Wall time per pipeline stage: a list of dicts with name, count, total_ms, "
+            "mean_ms and max_ms.")
+        .def(
             "__enter__", [](slamforge::System& system) -> slamforge::System& { return system; },
             py::return_value_policy::reference)
         .def("__exit__",

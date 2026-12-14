@@ -18,6 +18,7 @@
 #include "slamforge/core/keyframe.h"
 #include "slamforge/core/map.h"
 #include "slamforge/core/map_point.h"
+#include "slamforge/core/timing.h"
 #include "slamforge/core/types.h"
 
 // ── Geometry ─────────────────────────────────────────────────────────────────

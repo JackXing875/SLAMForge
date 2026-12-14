@@ -13,6 +13,7 @@ add_library(slamforge_core STATIC
     core/keyframe.cpp
     core/map_point.cpp
     core/map.cpp
+    core/timing.cpp
     io/map_export.cpp
     io/trajectory_writer.cpp
     features/orb_extractor.cpp

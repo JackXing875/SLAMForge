@@ -1,5 +1,7 @@
 """Regression tests for trajectory format handling and timestamp association."""
 
+import math
+import tempfile
 from pathlib import Path
 import sys
 import unittest
@@ -10,11 +12,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 from trajectory_io import (
     align_trajectory,
+    associate_timestamps,
     associate_trajectories,
     compute_rpe,
+    compute_rpe_seconds,
+    compute_scale_drift,
+    evaluate_trajectory,
     load_trajectory_full,
     save_trajectory,
 )
+
+
+def rotation_z(angle: float) -> np.ndarray:
+    c, s = math.cos(angle), math.sin(angle)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
 class TrajectoryAssociationTest(unittest.TestCase):
@@ -106,6 +117,52 @@ class RelativePoseErrorTest(unittest.TestCase):
             dict(rmse=0.0, mean=0.0, median=0.0, std=0.0, min=0.0, max=0.0),
         )
 
+
+
+class MetricsTest(unittest.TestCase):
+    def test_nearest_ground_truth_is_associated(self):
+        est = np.array([1.000, 2.000, 3.000])
+        gt = np.array([0.981, 0.991, 1.001, 1.999, 2.5, 3.019])
+        est_idx, gt_idx = associate_timestamps(est, gt, 0.02)
+        np.testing.assert_array_equal(est_idx, [0, 1, 2])
+        np.testing.assert_array_equal(gt_idx, [2, 3, 5])
+
+    def test_each_ground_truth_sample_is_used_once(self):
+        est_idx, gt_idx = associate_timestamps(np.array([1.0, 1.01]), np.array([1.004]), 0.02)
+        np.testing.assert_array_equal(est_idx, [0])
+        np.testing.assert_array_equal(gt_idx, [0])
+
+    def test_scale_drift(self):
+        t = np.linspace(0, 2 * math.pi, 120)
+        gt = np.column_stack([np.cos(t), np.sin(t), 0.1 * t])
+        self.assertAlmostEqual(compute_scale_drift(0.5 * gt, gt, 20), 1.0, places=9)
+        shrinking = gt * np.linspace(1.0, 0.25, len(gt))[:, None]
+        self.assertGreater(compute_scale_drift(shrinking, gt, 20), 2.0)
+        self.assertTrue(math.isnan(compute_scale_drift(gt[:10], gt[:10], 20)))
+
+    def test_rpe_uses_a_fixed_time_interval(self):
+        stamps = np.arange(0.0, 5.0, 0.1)
+        gt = np.column_stack([stamps, np.zeros_like(stamps), np.zeros_like(stamps)])
+        est = gt.copy()
+        est[:, 1] = 0.05 * stamps  # drifts 5 cm per second sideways
+        rpe = compute_rpe_seconds(est, gt, stamps, 1.0)
+        self.assertAlmostEqual(rpe["rmse"], 0.05, places=9)
+        self.assertGreater(rpe["pairs"], 30)
+
+    def test_evaluate_trajectory_is_invariant_to_similarity(self):
+        stamps = np.arange(0.0, 6.0, 0.05)
+        gt = np.column_stack([np.cos(stamps), np.sin(stamps), 0.2 * stamps])
+        R = rotation_z(0.7)
+        est = 3.0 * (R @ gt.T).T + np.array([1.0, -2.0, 0.5])
+        with tempfile.TemporaryDirectory() as tmp:
+            est_path, gt_path = Path(tmp) / "est.tum", Path(tmp) / "gt.tum"
+            save_trajectory(str(gt_path), gt, stamps)
+            save_trajectory(str(est_path), est[::2], stamps[::2] + 0.004)
+            result = evaluate_trajectory(str(est_path), str(gt_path), num_frames=len(stamps))
+        self.assertLess(result["ate"]["rmse"], 1e-9)
+        self.assertAlmostEqual(result["alignment_scale"], 1 / 3.0, places=9)
+        self.assertAlmostEqual(result["tracked_ratio"], 0.5)
+        self.assertAlmostEqual(result["scale_drift"], 1.0, places=6)
 
 if __name__ == "__main__":
     unittest.main()
