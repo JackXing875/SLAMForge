@@ -8,14 +8,13 @@
 #include <cmath>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
 #include "slamforge/core/camera.h"
 #include "slamforge/core/keyframe.h"
 #include "slamforge/core/map.h"
-#include "slamforge/features/orb_extractor.h"
-#include "slamforge/geometry/se3.h"
 
 namespace slamforge::loop_closing {
 
@@ -23,12 +22,10 @@ LoopClosing::LoopClosing(Map& map, const Camera& camera, const LoopClosingConfig
     : map_(map),
       camera_(camera),
       config_(config),
-      detector_(LoopDetectorConfig{.min_score = config.min_similarity_score,
-                                   .min_consecutive = config.min_consecutive_loops,
-                                   .min_inlier_ratio = config.fallback_min_match_ratio,
+      detector_(LoopDetectorConfig{.min_consecutive = config.min_consecutive_loops,
+                                   .min_similarity = config.min_match_ratio,
                                    .min_frame_separation = config.min_frame_separation}),
-      verifier_(LoopVerifierConfig{}, &camera),
-      pose_graph_(PoseGraphConfig{.max_iterations = config.pose_graph_iterations}) {}
+      verifier_(LoopVerifierConfig{}, &camera) {}
 
 LoopClosing::~LoopClosing() {
     Stop();
@@ -49,7 +46,6 @@ void LoopClosing::Start() {
 
     stop_requested_ = false;
     is_finished_ = false;
-    loop_detected_ = false;
     num_loops_closed_ = 0;
     {
         std::lock_guard<std::mutex> correction_lock(correction_mutex_);
@@ -85,7 +81,6 @@ void LoopClosing::Stop() {
             thread_.join();
         }
     }
-    global_ba_.Stop();
     SearchBestGlobalLoop();
     ApplyCorrections();
 }
@@ -110,15 +105,6 @@ int LoopClosing::QueueSize() const {
     return static_cast<int>(kf_queue_.size());
 }
 
-// ── Vocabulary ──────────────────────────────────────────────────────────────
-
-bool LoopClosing::LoadVocabulary(const std::string& path) {
-    if (path.empty() || running_) {
-        return false;
-    }
-    return detector_.LoadVocabulary(path);
-}
-
 // ── Main loop ───────────────────────────────────────────────────────────────
 
 void LoopClosing::Run() {
@@ -140,18 +126,14 @@ void LoopClosing::Run() {
         if (!kf)
             continue;
 
-        // LoopDetected() describes the last processed keyframe, not an
-        // historical latch that stays true after a loop was closed.
-        loop_detected_ = false;
-
         try {
             {
                 // Frame/KeyFrame fields are not individually synchronized.
-                // Serialize this full graph transaction against tracking,
-                // local BA, pose-graph updates, and GlobalBA.
+                // Serialize this full graph transaction against tracking and
+                // local BA.
                 auto graph_lock = map_.AcquireGraphLock();
 
-                // ── Step 1: Add to BoW database ────────────────────────────
+                // ── Step 1: Add to the detector database ───────────────────
                 detector_.Insert(kf);
 
                 // ── Step 2: Detect loop candidates ────────────────────────
@@ -162,7 +144,7 @@ void LoopClosing::Run() {
                 }
 
                 // ── Step 3: Verify geometrically ────────────────────────────
-                auto verification = verifier_.Verify(kf, candidate, detector_, map_);
+                auto verification = verifier_.Verify(kf, candidate, map_);
 
                 if (!verification.valid) {
                     continue;  // Verification failed
@@ -179,15 +161,11 @@ void LoopClosing::Run() {
                 // deferred until tracking has stopped so the live motion model
                 // never changes coordinate systems mid-frame.
                 AddPendingLoop(PendingLoop{kf, candidate, verification});
-                loop_detected_ = true;
             }
         } catch (const std::exception& e) {
             std::cerr << "[LoopClosing] Exception: " << e.what() << '\n';
         }
     }
-
-    // Do not leave a BA worker mutating the map after loop closing stops.
-    global_ba_.Stop();
 }
 
 void LoopClosing::AddPendingLoop(PendingLoop pending) {
@@ -258,7 +236,7 @@ void LoopClosing::SearchBestGlobalLoop() {
                 continue;
             }
             const double score = detector_.ScoreBetween(current, candidate);
-            if (score >= config_.fallback_min_match_ratio) {
+            if (score >= config_.min_match_ratio) {
                 scored_pairs.push_back({score, current, candidate});
             }
         }
@@ -267,7 +245,7 @@ void LoopClosing::SearchBestGlobalLoop() {
             current->Id().id - keyframes[1]->Id().id >=
                 static_cast<uint64_t>(config_.min_frame_separation)) {
             const double score = detector_.ScoreBetween(current, keyframes[1]);
-            if (score >= config_.fallback_min_match_ratio) {
+            if (score >= config_.min_match_ratio) {
                 scored_pairs.push_back({score, current, keyframes[1]});
             }
         }
@@ -301,7 +279,7 @@ void LoopClosing::SearchBestGlobalLoop() {
     std::shared_ptr<KeyFrame> top_current;
     std::shared_ptr<KeyFrame> top_candidate;
     for (const ScoredPair& pair : scored_pairs) {
-        auto verification = verifier_.Verify(pair.current, pair.candidate, detector_, map_);
+        auto verification = verifier_.Verify(pair.current, pair.candidate, map_);
         if (pair.score > top_score) {
             top_score = pair.score;
             top_diagnostic = verification;
@@ -328,7 +306,6 @@ void LoopClosing::SearchBestGlobalLoop() {
         for (auto& verified : verified_loops) {
             AddPendingLoop(std::move(verified));
         }
-        loop_detected_ = true;
     } else if (!scored_pairs.empty()) {
         std::cout << "[LoopClosing] Final global search found no geometrically valid loop; "
                   << "top KF #" << (top_current ? top_current->Id().id : 0) << " -> KF #"
@@ -340,23 +317,6 @@ void LoopClosing::SearchBestGlobalLoop() {
                   << ", reprojection=" << top_diagnostic.num_reprojection_inliers
                   << ", scale=" << top_diagnostic.estimated_scale << '\n';
     }
-}
-
-std::optional<LoopCorrection> LoopClosing::BestCorrection() const {
-    std::lock_guard<std::mutex> lock(correction_mutex_);
-    if (!applied_corrections_.empty()) {
-        return applied_corrections_.back();
-    }
-    if (pending_loops_.empty()) {
-        return std::nullopt;
-    }
-    const auto best =
-        std::max_element(pending_loops_.begin(), pending_loops_.end(),
-                         [](const PendingLoop& lhs, const PendingLoop& rhs) {
-                             return lhs.verification.num_inliers < rhs.verification.num_inliers;
-                         });
-    return LoopCorrection{best->candidate->Id(), best->current->Id(), best->verification.S_cw,
-                          best->verification.num_inliers};
 }
 
 std::vector<LoopCorrection> LoopClosing::Corrections() const {
@@ -428,10 +388,6 @@ bool LoopClosing::ApplyCorrections() {
     }
     num_loops_closed_ = static_cast<int>(applied.size());
     return true;
-}
-
-bool LoopClosing::ApplyBestCorrection() {
-    return ApplyCorrections();
 }
 
 }  // namespace slamforge::loop_closing

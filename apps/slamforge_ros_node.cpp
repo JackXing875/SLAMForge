@@ -93,20 +93,6 @@ public:
         if (cfg.loop_closing.enabled) {
             loop_closing_ = std::make_unique<slamforge::loop_closing::LoopClosing>(
                 tracker_->GetMap(), camera_, cfg.loop_closing);
-
-            if (!cfg.loop_closing.vocab_path.empty()) {
-                if (!loop_closing_->LoadVocabulary(cfg.loop_closing.vocab_path)) {
-                    RCLCPP_ERROR(this->get_logger(), "Failed to load loop-closing vocabulary: %s",
-                                 cfg.loop_closing.vocab_path.c_str());
-                    loop_closing_.reset();
-                    rclcpp::shutdown();
-                    return;
-                }
-            } else {
-                RCLCPP_WARN(this->get_logger(),
-                            "Loop closing enabled without vocab_path; using descriptor fallback");
-            }
-
             tracker_->SetLoopClosing(loop_closing_.get());
         }
         local_mapper_->Start();

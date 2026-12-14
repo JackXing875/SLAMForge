@@ -6,10 +6,9 @@
 
 #include <gtest/gtest.h>
 
-#include <chrono>
 #include <cmath>
 #include <limits>
-#include <thread>
+#include <vector>
 
 #include "slamforge/core/camera.h"
 #include "slamforge/core/frame.h"
@@ -17,7 +16,6 @@
 #include "slamforge/core/map.h"
 #include "slamforge/core/map_point.h"
 #include "slamforge/features/orb_extractor.h"
-#include "slamforge/loop_closing/global_ba.h"
 #include "slamforge/optimization/ba.h"
 
 using namespace slamforge;
@@ -89,8 +87,6 @@ TEST_F(BundleAdjustmentTest, EmptyMapPoints) {
     EXPECT_EQ(removed, 0);
 }
 
-#ifdef SLAMFORGE_HAS_CERES
-
 namespace {
 
 // Exact observations isolate the optimizer from feature-detection and matching
@@ -131,7 +127,9 @@ protected:
             map_.AddKeyFrame(kf);
         }
         for (int i = 0; i < 80; ++i) {
-            const Vec3 point(0.35 * (i % 8 - 3.5), 0.22 * (i / 8 - 4.5), 4.0 + 0.2 * (i % 7));
+            const int column = i % 8;
+            const int row = i / 8;
+            const Vec3 point(0.35 * (column - 3.5), 0.22 * (row - 4.5), 4.0 + 0.2 * (i % 7));
             auto mp = map_.AddMapPoint(point, keyframes_.front()->Id());
             for (size_t j = 0; j < keyframes_.size(); ++j) {
                 SetObservation(*keyframes_[j], i, camera_, truth_[j] * point);
@@ -171,20 +169,26 @@ protected:
         return std::sqrt(error / static_cast<double>(count));
     }
 
-    void RunGlobalBA() {
-        loop_closing::GlobalBAConfig config;
-        config.max_iterations = 50;
-        loop_closing::GlobalBundleAdjuster adjuster;
-        adjuster.Start(map_, camera_, config);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!adjuster.IsFinished() && std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::vector<MapPoint*> AllPoints() const {
+        std::vector<MapPoint*> points;
+        points.reserve(points_.size());
+        for (const auto& point : points_) {
+            points.push_back(point.get());
         }
-        const bool finished = adjuster.IsFinished();
-        adjuster.Stop();
-        ASSERT_TRUE(finished);
-        EXPECT_GT(adjuster.Iterations(), 0);
-        EXPECT_TRUE(std::isfinite(adjuster.FinalCost()));
+        return points;
+    }
+
+    /// Local BA over the two newest keyframes, anchored by the two oldest.
+    void RunLocalBA(const std::vector<MapPoint*>& extra_points = {}) {
+        std::vector<KeyFrame*> local{keyframes_[2].get(), keyframes_[3].get()};
+        std::vector<KeyFrame*> fixed{keyframes_[0].get(), keyframes_[1].get()};
+        std::vector<MapPoint*> points = extra_points;
+        const std::vector<MapPoint*> landmarks = AllPoints();
+        points.insert(points.end(), landmarks.begin(), landmarks.end());
+        optimization::BAOptions options;
+        options.max_iterations = 50;
+        optimization::LocalBundleAdjuster adjuster(camera_, options);
+        adjuster.Optimize(local, fixed, points);
     }
 
     Camera camera_;
@@ -199,10 +203,7 @@ TEST_F(NumericalBundleAdjustmentTest, LocalBARefinesEveryLocalPoseWithFixedBasel
     const double initial_error = ReprojectionRMSE();
     std::vector<KeyFrame*> local{keyframes_[2].get(), keyframes_[3].get()};
     std::vector<KeyFrame*> fixed{keyframes_[0].get(), keyframes_[1].get()};
-    std::vector<MapPoint*> points;
-    for (const auto& point : points_) {
-        points.push_back(point.get());
-    }
+    std::vector<MapPoint*> points = AllPoints();
     optimization::BAOptions options;
     options.max_iterations = 50;
     optimization::LocalBundleAdjuster adjuster(camera_, options);
@@ -217,9 +218,9 @@ TEST_F(NumericalBundleAdjustmentTest, LocalBARefinesEveryLocalPoseWithFixedBasel
     RecordProperty("final_reprojection_rmse_px", ReprojectionRMSE());
 }
 
-TEST_F(NumericalBundleAdjustmentTest, GlobalBAPreservesCalibratedDistortedObservations) {
+TEST_F(NumericalBundleAdjustmentTest, LocalBAPreservesCalibratedDistortedObservations) {
     ASSERT_LT(ReprojectionRMSE(), 1e-4);
-    RunGlobalBA();
+    RunLocalBA();
 
     EXPECT_LT(ReprojectionRMSE(), 1e-4);
     for (size_t i = 0; i < keyframes_.size(); ++i) {
@@ -257,10 +258,7 @@ TEST_F(NumericalBundleAdjustmentTest, LocalBAKeepsGaugeWhenFixedCameraHasNoObser
     const Mat4 anchored_pose = keyframes_[2]->Pose().matrix();
     std::vector<KeyFrame*> local{keyframes_[2].get(), keyframes_[3].get()};
     std::vector<KeyFrame*> fixed{keyframes_[0].get(), keyframes_[1].get()};
-    std::vector<MapPoint*> points;
-    for (const auto& point : points_) {
-        points.push_back(point.get());
-    }
+    std::vector<MapPoint*> points = AllPoints();
     optimization::LocalBundleAdjuster adjuster(camera_);
     adjuster.Optimize(local, fixed, points);
 
@@ -294,7 +292,7 @@ TEST_F(NumericalBundleAdjustmentTest, LocalBAAnchorsDisconnectedComponentsIndepe
     EXPECT_EQ(PoseError(1), 0.0);
 }
 
-TEST_F(NumericalBundleAdjustmentTest, GlobalBAConvergesWithInvalidAndSingleViewLandmarks) {
+TEST_F(NumericalBundleAdjustmentTest, LocalBAConvergesWithInvalidAndSingleViewLandmarks) {
     const Vec3 single_position(0.1, 0.2, 5.0);
     auto single_view = map_.AddMapPoint(single_position, keyframes_[0]->Id());
     keyframes_[0]->SetMapPointId(80, single_view->Id());
@@ -314,7 +312,7 @@ TEST_F(NumericalBundleAdjustmentTest, GlobalBAConvergesWithInvalidAndSingleViewL
     }
     PerturbLocalPoses();
     const double initial_error = ReprojectionRMSE();
-    RunGlobalBA();
+    RunLocalBA({single_view.get(), camera_plane.get(), nonfinite.get()});
 
     EXPECT_LT(ReprojectionRMSE(), initial_error * 0.001);
     EXPECT_EQ((single_view->Position() - single_position).norm(), 0.0);
@@ -322,33 +320,4 @@ TEST_F(NumericalBundleAdjustmentTest, GlobalBAConvergesWithInvalidAndSingleViewL
     EXPECT_TRUE(std::isnan(nonfinite->Position().x()));
 }
 
-TEST_F(NumericalBundleAdjustmentTest, GlobalBACancelledBeforeGraphLockDoesNotChangeMap) {
-    PerturbLocalPoses();
-    std::vector<Mat4> initial_poses;
-    for (const auto& kf : keyframes_) {
-        initial_poses.push_back(kf->Pose().matrix());
-    }
-    std::vector<Vec3> initial_points;
-    for (const auto& point : points_) {
-        initial_points.push_back(point->Position());
-    }
-    loop_closing::GlobalBundleAdjuster adjuster;
-    auto graph_lock = map_.AcquireGraphLock();
-    adjuster.Start(map_, camera_, {});
-    adjuster.RequestStop();
-    graph_lock.unlock();
-    adjuster.Stop();
-
-    EXPECT_TRUE(adjuster.IsFinished());
-    EXPECT_EQ(adjuster.Iterations(), 0);
-    for (size_t index = 0; index < keyframes_.size(); ++index) {
-        EXPECT_EQ((keyframes_[index]->Pose().matrix() - initial_poses[index]).norm(), 0.0);
-    }
-    for (size_t index = 0; index < points_.size(); ++index) {
-        EXPECT_EQ((points_[index]->Position() - initial_points[index]).norm(), 0.0);
-    }
-}
-
 }  // namespace
-
-#endif  // SLAMFORGE_HAS_CERES

@@ -14,10 +14,6 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/videoio.hpp>
 
-#ifdef SLAMFORGE_HAS_CERES
-#include <ceres/version.h>
-#endif
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -54,13 +50,8 @@ fs::path executable_directory;
 
 std::string BuildVersionDescription() {
     std::ostringstream description;
-    description << "SLAMForge " << slamforge::kVersionString << " | OpenCV " << CV_VERSION;
-#ifdef SLAMFORGE_HAS_CERES
-    description << " | Ceres " << CERES_VERSION_MAJOR << '.' << CERES_VERSION_MINOR << '.'
-                << CERES_VERSION_REVISION;
-#else
-    description << " | Ceres disabled";
-#endif
+    description << "SLAMForge " << slamforge::kVersionString << " | OpenCV " << CV_VERSION
+                << " | Ceres " << SLAMFORGE_CERES_VERSION;
 #if defined(_MSC_VER)
     description << " | MSVC " << _MSC_VER;
 #elif defined(__clang__)
@@ -706,18 +697,6 @@ static int RunSlam(const std::string& config_path, const std::string& input_path
     if (cfg.loop_closing.enabled) {
         loop_closing = std::make_unique<slamforge::loop_closing::LoopClosing>(
             tracker.GetMap(), camera, cfg.loop_closing);
-
-        if (!cfg.loop_closing.vocab_path.empty()) {
-            if (!loop_closing->LoadVocabulary(cfg.loop_closing.vocab_path)) {
-                std::cerr << "Error: failed to load loop-closing vocabulary: "
-                          << cfg.loop_closing.vocab_path << "\n";
-                return EXIT_FAILURE;
-            }
-        } else {
-            std::cerr << "Warning: loop closing is enabled without vocab_path; "
-                         "using the slower descriptor fallback.\n";
-        }
-
         tracker.SetLoopClosing(loop_closing.get());
     }
 

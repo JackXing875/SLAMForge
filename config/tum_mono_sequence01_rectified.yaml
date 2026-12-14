@@ -49,14 +49,9 @@ dense_mapping:
 
 loop_closing:
   enabled: true
-  min_similarity_score: 0.3
-  fallback_min_match_ratio: 0.02
+  min_match_ratio: 0.02
   min_consecutive_loops: 2
   min_frame_separation: 1500
-  vocab_path: ""
-  pose_graph_iterations: 20
-  global_ba_iterations: 20
-  enable_global_ba: false
 
 input_video: ""
 output_trajectory: "trajectory.txt"

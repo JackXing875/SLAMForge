@@ -9,6 +9,9 @@
 #define SLAMFORGE_VERSION_PATCH @SLAMForge_VERSION_PATCH@
 #define SLAMFORGE_VERSION_STRING "@SLAMFORGE_VERSION_STRING@"
 
+/// Version of the Ceres Solver this library was built against.
+#define SLAMFORGE_CERES_VERSION "@Ceres_VERSION@"
+
 namespace slamforge {
 
 /// Major version number.

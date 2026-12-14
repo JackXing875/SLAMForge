@@ -5,6 +5,7 @@
 #include "slamforge/loop_closing/verifier.h"
 
 #include <opencv2/calib3d.hpp>
+#include <opencv2/features2d.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +18,6 @@
 #include "slamforge/core/map_point.h"
 #include "slamforge/geometry/pnp.h"
 #include "slamforge/geometry/triangulation.h"
-#include "slamforge/loop_closing/detector.h"
 
 namespace slamforge::loop_closing {
 
@@ -25,20 +25,18 @@ LoopVerifier::LoopVerifier(const LoopVerifierConfig& config, const Camera* camer
     : config_(config), camera_(camera) {}
 
 VerificationResult LoopVerifier::Verify(std::shared_ptr<KeyFrame> current_kf,
-                                        std::shared_ptr<KeyFrame> candidate_kf,
-                                        LoopDetector& /*detector*/, Map& map) {
+                                        std::shared_ptr<KeyFrame> candidate_kf, Map& map) {
     VerificationResult result;
 
     if (!current_kf || !candidate_kf)
         return result;
 
-    // Step 1: BoW-guided matching
+    // Step 1: descriptor matching
     std::vector<std::pair<int, int>> matches;
-    std::vector<std::pair<int, float>> word_weights_1, word_weights_2;
-    int n_initial = SearchByBoW(current_kf, candidate_kf, matches, word_weights_1, word_weights_2);
+    const int n_initial = MatchDescriptors(current_kf, candidate_kf, matches);
     result.num_initial_matches = n_initial;
 
-    if (n_initial < config_.min_boW_matches) {
+    if (n_initial < config_.min_matches) {
         return result;
     }
 
@@ -231,10 +229,8 @@ VerificationResult LoopVerifier::Verify(std::shared_ptr<KeyFrame> current_kf,
     return result;
 }
 
-int LoopVerifier::SearchByBoW(std::shared_ptr<KeyFrame> kf1, std::shared_ptr<KeyFrame> kf2,
-                              std::vector<std::pair<int, int>>& matches,
-                              std::vector<std::pair<int, float>>& /*word_weights_1*/,
-                              std::vector<std::pair<int, float>>& /*word_weights_2*/) {
+int LoopVerifier::MatchDescriptors(std::shared_ptr<KeyFrame> kf1, std::shared_ptr<KeyFrame> kf2,
+                                   std::vector<std::pair<int, int>>& matches) {
     if (!kf1 || !kf2)
         return 0;
 

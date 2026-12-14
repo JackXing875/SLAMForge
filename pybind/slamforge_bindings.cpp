@@ -188,14 +188,10 @@ PYBIND11_MODULE(_slamforge, m) {
     py::class_<slamforge::LoopClosingConfig>(m, "LoopClosingConfig")
         .def(py::init<>())
         .def_readwrite("enabled", &slamforge::LoopClosingConfig::enabled)
-        .def_readwrite("min_similarity_score", &slamforge::LoopClosingConfig::min_similarity_score)
+        .def_readwrite("min_match_ratio", &slamforge::LoopClosingConfig::min_match_ratio)
         .def_readwrite("min_consecutive_loops",
                        &slamforge::LoopClosingConfig::min_consecutive_loops)
-        .def_readwrite("vocab_path", &slamforge::LoopClosingConfig::vocab_path)
-        .def_readwrite("pose_graph_iterations",
-                       &slamforge::LoopClosingConfig::pose_graph_iterations)
-        .def_readwrite("global_ba_iterations", &slamforge::LoopClosingConfig::global_ba_iterations)
-        .def_readwrite("enable_global_ba", &slamforge::LoopClosingConfig::enable_global_ba);
+        .def_readwrite("min_frame_separation", &slamforge::LoopClosingConfig::min_frame_separation);
 
     py::class_<slamforge::SystemConfig>(m, "SystemConfig")
         .def(py::init<>())
@@ -266,12 +262,9 @@ PYBIND11_MODULE(_slamforge, m) {
 
             py::dict loop;
             loop["enabled"] = cfg->loop_closing.enabled;
-            loop["min_similarity_score"] = cfg->loop_closing.min_similarity_score;
+            loop["min_match_ratio"] = cfg->loop_closing.min_match_ratio;
             loop["min_consecutive_loops"] = cfg->loop_closing.min_consecutive_loops;
-            loop["vocab_path"] = cfg->loop_closing.vocab_path;
-            loop["pose_graph_iterations"] = cfg->loop_closing.pose_graph_iterations;
-            loop["global_ba_iterations"] = cfg->loop_closing.global_ba_iterations;
-            loop["enable_global_ba"] = cfg->loop_closing.enable_global_ba;
+            loop["min_frame_separation"] = cfg->loop_closing.min_frame_separation;
 
             py::dict d;
             d["camera"] = cam;

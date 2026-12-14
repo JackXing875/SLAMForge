@@ -36,9 +36,9 @@ jobs:
             build-essential \
             cmake \
             ccache \
-            libopencv-dev \
+            libceres-dev \
             libeigen3-dev \
-            libspdlog-dev \
+            libopencv-dev \
             libyaml-cpp-dev \
             python3 \
             python3-numpy
@@ -65,11 +65,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DSLAMFORGE_BUILD_TESTS=ON \
-            -DSLAMFORGE_BUILD_APPS=ON \
-            -DSLAMFORGE_ENABLE_SOPHUS=OFF \
-            -DSLAMFORGE_ENABLE_CERES=OFF \
-            -DSLAMFORGE_ENABLE_G2O=OFF \
-            -DSLAMFORGE_ENABLE_FBOW=OFF
+            -DSLAMFORGE_BUILD_APPS=ON
 
       - name: Build
         run: cmake --build build --config ${{ matrix.build_type }} -j$(nproc)
@@ -102,44 +98,6 @@ jobs:
       - name: ccache stats
         run: ccache -s
 
-  backend-optimization:
-    name: "Backend optimization / Ceres"
-    runs-on: ubuntu-24.04
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install backend dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake \
-            libopencv-dev libeigen3-dev libceres-dev \
-            libspdlog-dev libyaml-cpp-dev
-
-      - name: Configure Ceres regression build
-        run: |
-          cmake -B build-backend \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_REQUIRE_FIND_PACKAGE_Ceres=ON \
-            -DSLAMFORGE_BUILD_TESTS=ON \
-            -DSLAMFORGE_BUILD_PYTHON_TESTS=OFF \
-            -DSLAMFORGE_BUILD_APPS=OFF \
-            -DSLAMFORGE_ENABLE_CERES=ON \
-            -DSLAMFORGE_ENABLE_SOPHUS=OFF \
-            -DSLAMFORGE_ENABLE_G2O=OFF \
-            -DSLAMFORGE_ENABLE_FBOW=OFF \
-            -DSLAMFORGE_ENABLE_DENSE=OFF
-
-      - name: Build backend tests
-        run: cmake --build build-backend --target test_ba test_loop_closing --parallel 2
-
-      - name: Run backend numerical and lifecycle regressions
-        run: |
-          ctest --test-dir build-backend --output-on-failure --timeout 120 \
-            --no-tests=error -R '^(test_ba|test_loop_closing)$'
-
   coverage:
     name: "Coverage / gcc"
     runs-on: ubuntu-22.04
@@ -155,8 +113,10 @@ jobs:
             build-essential \
             cmake \
             gcovr \
-            libopencv-dev \
+            libceres-dev \
             libeigen3-dev \
+            libopencv-dev \
+            libyaml-cpp-dev \
             python3 \
             python3-numpy
 
@@ -167,13 +127,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="--coverage -O0" \
             -DCMAKE_EXE_LINKER_FLAGS="--coverage" \
             -DSLAMFORGE_BUILD_TESTS=ON \
-            -DSLAMFORGE_BUILD_APPS=OFF \
-            -DSLAMFORGE_ENABLE_SOPHUS=OFF \
-            -DSLAMFORGE_ENABLE_CERES=OFF \
-            -DSLAMFORGE_ENABLE_G2O=OFF \
-            -DSLAMFORGE_ENABLE_FBOW=OFF \
-            -DSLAMFORGE_ENABLE_SPDLOG=OFF \
-            -DSLAMFORGE_ENABLE_YAML=OFF
+            -DSLAMFORGE_BUILD_APPS=OFF
 
       - name: Build and run tests
         run: |

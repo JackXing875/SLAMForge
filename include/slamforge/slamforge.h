@@ -48,11 +48,8 @@
 // ── Loop Closing ─────────────────────────────────────────────────────────────
 #include "slamforge/loop_closing/corrector.h"
 #include "slamforge/loop_closing/detector.h"
-#include "slamforge/loop_closing/global_ba.h"
 #include "slamforge/loop_closing/loop_closing.h"
-#include "slamforge/loop_closing/pose_graph.h"
 #include "slamforge/loop_closing/verifier.h"
-#include "slamforge/loop_closing/vocabulary.h"
 
 // ── Optimization ─────────────────────────────────────────────────────────────
 #include "slamforge/optimization/ba.h"

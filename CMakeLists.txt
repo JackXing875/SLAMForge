@@ -29,12 +29,6 @@ option(SLAMFORGE_BUILD_TESTS   "Build unit and integration tests"     ON)
 option(SLAMFORGE_BUILD_PYTHON_TESTS "Build Python trajectory-tool regressions" ON)
 option(SLAMFORGE_BUILD_APPS    "Build CLI applications"               ON)
 option(SLAMFORGE_BUILD_DESKTOP "Build the Qt 6 desktop application"   OFF)
-option(SLAMFORGE_ENABLE_SOPHUS "Enable Sophus Lie algebra support"    ON)
-option(SLAMFORGE_ENABLE_CERES  "Enable Ceres Solver optimization"     ON)
-option(SLAMFORGE_ENABLE_G2O    "Enable g2o pose graph optimization"   ON)
-option(SLAMFORGE_ENABLE_FBOW   "Enable FBOW visual vocabulary"         ON)
-option(SLAMFORGE_ENABLE_SPDLOG "Enable spdlog structured logging"     ON)
-option(SLAMFORGE_ENABLE_YAML   "Enable YAML configuration support"    ON)
 option(SLAMFORGE_ENABLE_DENSE  "Enable ONNX Runtime dense reconstruction" ON)
 option(SLAMFORGE_ENABLE_IPO    "Enable inter-procedural optimization" OFF)
 option(SLAMFORGE_BUILD_PYBIND     "Build pybind11 Python bindings"       OFF)
@@ -53,7 +47,6 @@ endif()
 
 # ── Compiler warnings ────────────────────────────────────────────────────────
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/tools")
 include(CompilerWarnings)
 
 # ── Dependencies ─────────────────────────────────────────────────────────────
@@ -63,6 +56,14 @@ find_package(OpenCV REQUIRED COMPONENTS core imgproc features2d calib3d video vi
 # Required: Eigen3 (linear algebra)
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 
+# Required: Ceres Solver (bundle adjustment).  Monocular SLAM without bundle
+# adjustment drifts too quickly to be useful, so this is not optional.
+find_package(Ceres REQUIRED)
+
+# Required: yaml-cpp (runtime configuration).  0.7 exports `yaml-cpp`, 0.8+
+# exports `yaml-cpp::yaml-cpp`; src/CMakeLists.txt accepts either.
+find_package(yaml-cpp REQUIRED)
+
 # Optional: ONNX Runtime powers offline dense depth inference. It is kept
 # optional for lightweight library/CI builds and enabled in desktop releases.
 if(SLAMFORGE_ENABLE_DENSE)
@@ -70,96 +71,6 @@ if(SLAMFORGE_ENABLE_DENSE)
     if(NOT ONNXRuntime_FOUND)
         message(WARNING "ONNX Runtime not found — dense reconstruction disabled")
         set(SLAMFORGE_ENABLE_DENSE OFF)
-    endif()
-endif()
-
-# Optional: Sophus (SE3 Lie algebra — highly recommended)
-if(SLAMFORGE_ENABLE_SOPHUS)
-    find_package(Sophus QUIET)
-    if(NOT Sophus_FOUND)
-        message(STATUS "Sophus not found — will build from FetchContent")
-        include(FetchContent)
-        FetchContent_Declare(Sophus
-            GIT_REPOSITORY  https://github.com/strasdat/Sophus.git
-            GIT_TAG         v1.22.10
-        )
-        FetchContent_MakeAvailable(Sophus)
-        set(Sophus_FOUND TRUE)
-    endif()
-endif()
-
-# Optional: Ceres Solver (bundle adjustment)
-if(SLAMFORGE_ENABLE_CERES)
-    find_package(Ceres QUIET)
-    if(NOT Ceres_FOUND)
-        message(WARNING "Ceres Solver not found — backend optimization disabled")
-        set(SLAMFORGE_ENABLE_CERES OFF)
-    endif()
-endif()
-
-# Optional: g2o (pose graph optimization)
-if(SLAMFORGE_ENABLE_G2O)
-    # g2o has used both g2oConfig.cmake and G2OConfig.cmake across releases.
-    # Probe both spellings before falling back to a source build so an installed
-    # dependency is not needlessly rebuilt.
-    find_package(g2o CONFIG QUIET)
-    if(NOT TARGET g2o::core AND NOT TARGET core)
-        find_package(G2O CONFIG QUIET)
-    endif()
-
-    if(NOT TARGET g2o::core AND NOT TARGET core)
-        message(STATUS "g2o not found — trying FetchContent fallback")
-        include(FetchContent)
-        FetchContent_Declare(g2o
-            GIT_REPOSITORY  https://github.com/RainerKuemmerle/g2o.git
-            GIT_TAG         20230223_git
-        )
-        set(G2O_BUILD_APPS OFF CACHE BOOL "" FORCE)
-        set(G2O_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-        FetchContent_MakeAvailable(g2o)
-    endif()
-
-    # The g2o source tree uses unqualified targets (for example `core`),
-    # whereas its installed package exports `g2o::core`.  Normalize the
-    # in-tree form so SLAMForge always records portable namespaced targets in
-    # its public link interface and in its exported CMake package.
-    foreach(g2o_component core types_slam3d solver_eigen csparse_extension stuff)
-        if(TARGET ${g2o_component} AND NOT TARGET g2o::${g2o_component})
-            add_library(g2o::${g2o_component} ALIAS ${g2o_component})
-        endif()
-    endforeach()
-
-    if(NOT TARGET g2o::core)
-        message(WARNING "g2o targets were not created — pose graph optimization disabled")
-        set(SLAMFORGE_ENABLE_G2O OFF)
-    endif()
-endif()
-
-# Optional: spdlog (structured logging)
-if(SLAMFORGE_ENABLE_SPDLOG)
-    find_package(spdlog QUIET)
-    if(NOT spdlog_FOUND)
-        include(FetchContent)
-        FetchContent_Declare(spdlog
-            GIT_REPOSITORY  https://github.com/gabime/spdlog.git
-            GIT_TAG         v1.13.0
-        )
-        FetchContent_MakeAvailable(spdlog)
-        set(spdlog_FOUND TRUE)
-    endif()
-endif()
-
-# Optional: yaml-cpp (configuration files)
-if(SLAMFORGE_ENABLE_YAML)
-    find_package(yaml-cpp QUIET)
-    if(NOT yaml-cpp_FOUND)
-        include(FetchContent)
-        FetchContent_Declare(yaml-cpp
-            GIT_REPOSITORY  https://github.com/jbeder/yaml-cpp.git
-            GIT_TAG         yaml-cpp-0.8.0
-        )
-        FetchContent_MakeAvailable(yaml-cpp)
-        set(yaml-cpp_FOUND TRUE)
     endif()
 endif()
 
@@ -338,39 +249,8 @@ install(EXPORT SLAMForgeTargets
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/SLAMForge
 )
 
-# Record the dependencies that are part of slamforge_core's public link interface.
-# The generated config file recreates those imported targets for downstream
-# projects before it includes SLAMForgeTargets.cmake.
-set(SLAMFORGE_PACKAGE_WITH_SOPHUS OFF)
-if(SLAMFORGE_ENABLE_SOPHUS AND TARGET Sophus::Sophus)
-    set(SLAMFORGE_PACKAGE_WITH_SOPHUS ON)
-endif()
-
-set(SLAMFORGE_PACKAGE_WITH_CERES OFF)
-if(SLAMFORGE_ENABLE_CERES AND TARGET Ceres::ceres)
-    set(SLAMFORGE_PACKAGE_WITH_CERES ON)
-endif()
-
-set(SLAMFORGE_PACKAGE_WITH_G2O OFF)
-if(SLAMFORGE_ENABLE_G2O AND (TARGET g2o::core OR TARGET core))
-    set(SLAMFORGE_PACKAGE_WITH_G2O ON)
-endif()
-
-set(SLAMFORGE_PACKAGE_WITH_FBOW OFF)
-if(SLAMFORGE_ENABLE_FBOW AND TARGET FBOW::FBOW)
-    set(SLAMFORGE_PACKAGE_WITH_FBOW ON)
-endif()
-
-set(SLAMFORGE_PACKAGE_WITH_SPDLOG OFF)
-if(SLAMFORGE_ENABLE_SPDLOG AND TARGET spdlog::spdlog)
-    set(SLAMFORGE_PACKAGE_WITH_SPDLOG ON)
-endif()
-
-set(SLAMFORGE_PACKAGE_WITH_YAML OFF)
-if(SLAMFORGE_ENABLE_YAML AND (TARGET yaml-cpp::yaml-cpp OR TARGET yaml-cpp))
-    set(SLAMFORGE_PACKAGE_WITH_YAML ON)
-endif()
-
+# Ceres and yaml-cpp are always required.  ONNX Runtime is part of the
+# exported link interface only when dense reconstruction was enabled.
 set(SLAMFORGE_PACKAGE_WITH_ONNXRUNTIME OFF)
 if(SLAMFORGE_ENABLE_DENSE AND TARGET ONNXRuntime::ONNXRuntime)
     set(SLAMFORGE_PACKAGE_WITH_ONNXRUNTIME ON)
@@ -394,12 +274,9 @@ install(FILES
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/SLAMForge"
 )
 
-# These fallback find modules are needed only when a dependency does not ship a
-# CMake package config (notably FBOW), but shipping them keeps a SLAMForge package
-# self-contained for consumers using a conventional system installation.
+# ONNX Runtime does not ship a CMake package config; install the find module
+# so consumers of a dense-enabled SLAMForge package can resolve it.
 install(FILES
-    "${PROJECT_SOURCE_DIR}/cmake/FindSophus.cmake"
-    "${PROJECT_SOURCE_DIR}/cmake/FindFBOW.cmake"
     "${PROJECT_SOURCE_DIR}/cmake/FindONNXRuntime.cmake"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/SLAMForge/modules"
 )
@@ -422,12 +299,7 @@ message(STATUS "  C++ Standard:       ${CMAKE_CXX_STANDARD}")
 message(STATUS "  Build tests:        ${SLAMFORGE_BUILD_TESTS}")
 message(STATUS "  Build apps:         ${SLAMFORGE_BUILD_APPS}")
 message(STATUS "  Desktop app:        ${SLAMFORGE_BUILD_DESKTOP}")
-message(STATUS "  Sophus (SE3):       ${SLAMFORGE_ENABLE_SOPHUS}")
-message(STATUS "  Ceres (BA):         ${SLAMFORGE_ENABLE_CERES}")
-message(STATUS "  g2o (Pose Graph):   ${SLAMFORGE_ENABLE_G2O}")
-message(STATUS "  FBOW (Vocabulary):  ${SLAMFORGE_ENABLE_FBOW}")
-message(STATUS "  spdlog (Logging):   ${SLAMFORGE_ENABLE_SPDLOG}")
-message(STATUS "  yaml-cpp (Config):  ${SLAMFORGE_ENABLE_YAML}")
+message(STATUS "  Ceres:              ${Ceres_VERSION}")
 message(STATUS "  Dense mapping:      ${SLAMFORGE_ENABLE_DENSE}")
 message(STATUS "  Python bindings:    ${SLAMFORGE_BUILD_PYBIND}")
 message(STATUS "  ROS2 integration:   ${SLAMFORGE_BUILD_ROS2}")
