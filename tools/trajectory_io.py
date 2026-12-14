@@ -155,10 +155,11 @@ def associate_trajectories(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return temporally corresponding estimated and ground-truth poses.
 
-    Timestamped formats (TUM/EuRoC) are paired one-to-one in chronological
-    order.  KITTI has no timestamps, so its trajectories are paired by index.
-    This avoids silently comparing a pose after tracking loss with an unrelated
-    ground-truth pose, which was the previous behavior.
+    Timestamped formats (TUM/EuRoC) are paired one-to-one: like TUM's
+    ``associate.py``, candidate pairs within ``max_time_difference`` are taken
+    closest first, so a pose is matched to its nearest ground-truth sample even
+    when ground truth is recorded at a higher rate.  KITTI has no timestamps,
+    so its trajectories are paired by index.
     """
     if max_time_difference < 0.0:
         raise ValueError("max_time_difference must be non-negative")
@@ -167,30 +168,55 @@ def associate_trajectories(
         count = min(len(est_positions), len(gt_positions))
         return est_positions[:count], gt_positions[:count]
 
-    est_order = np.argsort(est_timestamps)
-    gt_order = np.argsort(gt_timestamps)
-    est_timestamps = est_timestamps[est_order]
-    gt_timestamps = gt_timestamps[gt_order]
-    est_positions = est_positions[est_order]
-    gt_positions = gt_positions[gt_order]
-
-    est_indices: list[int] = []
-    gt_indices: list[int] = []
-    est_idx = 0
-    gt_idx = 0
-    while est_idx < len(est_timestamps) and gt_idx < len(gt_timestamps):
-        delta = est_timestamps[est_idx] - gt_timestamps[gt_idx]
-        if abs(delta) <= max_time_difference:
-            est_indices.append(est_idx)
-            gt_indices.append(gt_idx)
-            est_idx += 1
-            gt_idx += 1
-        elif delta < 0.0:
-            est_idx += 1
-        else:
-            gt_idx += 1
-
+    est_indices, gt_indices = associate_timestamps(est_timestamps, gt_timestamps,
+                                                   max_time_difference)
     return est_positions[est_indices], gt_positions[gt_indices]
+
+
+def associate_timestamps(
+    est_timestamps: np.ndarray,
+    gt_timestamps: np.ndarray,
+    max_time_difference: float = 0.02,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Index arrays pairing each estimated timestamp with its nearest ground truth.
+
+    Each timestamp is used at most once; pairs are returned in chronological
+    order of the estimate.
+    """
+    est_timestamps = np.asarray(est_timestamps, dtype=np.float64)
+    gt_timestamps = np.asarray(gt_timestamps, dtype=np.float64)
+    if len(est_timestamps) == 0 or len(gt_timestamps) == 0:
+        return np.zeros(0, dtype=int), np.zeros(0, dtype=int)
+    gt_order = np.argsort(gt_timestamps, kind="stable")
+    gt_sorted = gt_timestamps[gt_order]
+
+    # Candidates: the ground-truth samples on either side of each estimate.
+    right = np.searchsorted(gt_sorted, est_timestamps)
+    candidates = []
+    for offset in (-1, 0):
+        idx = right + offset
+        valid = (idx >= 0) & (idx < len(gt_sorted))
+        est_idx = np.nonzero(valid)[0]
+        gt_idx = idx[valid]
+        diff = np.abs(est_timestamps[est_idx] - gt_sorted[gt_idx])
+        keep = diff <= max_time_difference
+        candidates.append(np.column_stack([diff[keep], est_idx[keep], gt_idx[keep]]))
+    pairs = np.concatenate(candidates)
+    pairs = pairs[np.lexsort((pairs[:, 2], pairs[:, 1], pairs[:, 0]))]
+
+    used_est: set[int] = set()
+    used_gt: set[int] = set()
+    matches = []
+    for _, e, g in pairs:
+        e, g = int(e), int(g)
+        if e not in used_est and g not in used_gt:
+            used_est.add(e)
+            used_gt.add(g)
+            matches.append((e, g))
+    matches.sort(key=lambda m: (est_timestamps[m[0]], m[0]))
+    est_idx = np.array([m[0] for m in matches], dtype=int)
+    gt_idx = gt_order[np.array([m[1] for m in matches], dtype=int)] if matches else est_idx
+    return est_idx, gt_idx
 
 
 def save_trajectory(
@@ -264,6 +290,12 @@ def align_trajectory(est: np.ndarray, gt: np.ndarray) -> np.ndarray:
     Returns:
         Nx3 aligned estimated positions.
     """
+    scale, R, t = umeyama_alignment(est, gt)
+    return (scale * R @ est.T).T + t
+
+
+def umeyama_alignment(est: np.ndarray, gt: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+    """Similarity transform (scale, R, t) with gt ~= scale * R @ est + t (Umeyama 1991)."""
     assert est.shape == gt.shape, f"Shape mismatch: {est.shape} vs {gt.shape}"
 
     est_centroid = est.mean(axis=0)
@@ -293,9 +325,7 @@ def align_trajectory(est: np.ndarray, gt: np.ndarray) -> np.ndarray:
     scale = max(scale, 1e-10)
 
     t = gt_centroid - scale * R @ est_centroid
-
-    aligned = (scale * R @ est.T).T + t
-    return aligned
+    return float(scale), R, t
 
 
 def compute_ate(est: np.ndarray, gt: np.ndarray) -> dict:
@@ -357,3 +387,100 @@ def compute_rpe(
         "min": float(np.min(errors)),
         "max": float(np.max(errors)),
     }
+
+
+def compute_rpe_seconds(
+    est: np.ndarray,
+    gt: np.ndarray,
+    timestamps: np.ndarray,
+    delta_seconds: float = 1.0,
+) -> dict:
+    """Translational RPE over pose pairs ``delta_seconds`` apart.
+
+    Pairs are formed from associated poses (``est`` already aligned to ``gt``),
+    so the interval stays fixed in time when frames are missing.  A pair is
+    used when its interval is within half a frame period of ``delta_seconds``.
+    """
+    timestamps = np.asarray(timestamps, dtype=np.float64)
+    empty = {"rmse": float("nan"), "mean": float("nan"), "max": float("nan"), "pairs": 0}
+    if len(timestamps) < 2:
+        return empty
+    # Pair each pose with the pose nearest to delta_seconds later.
+    target = timestamps + delta_seconds
+    j = np.clip(np.searchsorted(timestamps, target), 1, len(timestamps) - 1)
+    j = np.where(np.abs(timestamps[j - 1] - target) <= np.abs(timestamps[j] - target), j - 1, j)
+    i = np.arange(len(timestamps))
+    tolerance = 0.5 * float(np.median(np.diff(timestamps)))
+    valid = (j > i) & (np.abs(timestamps[j] - target) <= tolerance)
+    i, j = i[valid], j[valid]
+    if len(i) == 0:
+        return empty
+    errors = np.linalg.norm((est[j] - est[i]) - (gt[j] - gt[i]), axis=1)
+    return {
+        "rmse": float(np.sqrt(np.mean(errors**2))),
+        "mean": float(np.mean(errors)),
+        "max": float(np.max(errors)),
+        "pairs": int(len(i)),
+    }
+
+
+def compute_scale_drift(est: np.ndarray, gt: np.ndarray, window: int) -> float:
+    """Ratio of the largest to the smallest local scale along the trajectory.
+
+    The trajectory is cut into windows of ``window`` consecutive associated
+    poses (half-overlapping), and a Sim(3) scale is fitted to each.  A value of
+    1 means a consistent scale; 2 means the scale changed by a factor of two.
+    Returns NaN when fewer than two windows have enough motion to fit.
+    """
+    scales = []
+    for start in range(0, len(est) - window + 1, max(1, window // 2)):
+        try:
+            scale, _, _ = umeyama_alignment(est[start:start + window], gt[start:start + window])
+        except ValueError:
+            continue
+        if np.ptp(gt[start:start + window], axis=0).max() > 1e-6:
+            scales.append(scale)
+    if len(scales) < 2:
+        return float("nan")
+    return float(max(scales) / min(scales))
+
+
+def evaluate_trajectory(
+    est_path: str,
+    gt_path: str,
+    num_frames: Optional[int] = None,
+    est_format: str = "tum",
+    gt_format: str = "tum",
+    max_time_difference: float = 0.02,
+    drift_window: Optional[int] = None,
+) -> dict:
+    """Sim(3)-aligned accuracy of an estimated trajectory against ground truth.
+
+    Returns poses, matched poses, tracked ratio (when ``num_frames`` is given),
+    ATE statistics, translational RPE over one second, scale drift and the
+    alignment scale.  Raises ValueError when fewer than three poses match.
+    """
+    est, est_t, _ = load_trajectory_full(est_path, est_format)
+    gt, gt_t, _ = load_trajectory_full(gt_path, gt_format)
+    if est_t is None or gt_t is None:
+        raise ValueError("evaluate_trajectory needs timestamped trajectories")
+    est_idx, gt_idx = associate_timestamps(est_t, gt_t, max_time_difference)
+    if len(est_idx) < 3:
+        raise ValueError(f"only {len(est_idx)} poses matched the ground truth")
+    est_m, gt_m, t_m = est[est_idx], gt[gt_idx], est_t[est_idx]
+    scale, R, t = umeyama_alignment(est_m, gt_m)
+    aligned = (scale * R @ est_m.T).T + t
+    window = drift_window or max(10, len(est_m) // 6)
+    result = {
+        "poses": int(len(est)),
+        "matched": int(len(est_idx)),
+        "ate": compute_ate(aligned, gt_m),
+        "rpe_1s": compute_rpe_seconds(aligned, gt_m, t_m, 1.0),
+        "scale_drift": compute_scale_drift(est_m, gt_m, window),
+        "alignment_scale": scale,
+        "gt_path_length": float(np.sum(np.linalg.norm(np.diff(gt_m, axis=0), axis=1))),
+    }
+    if num_frames:
+        result["frames"] = int(num_frames)
+        result["tracked_ratio"] = len(est) / num_frames
+    return result
