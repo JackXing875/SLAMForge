@@ -86,7 +86,15 @@ jobs:
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure --timeout 120 -C ${{ matrix.build_type }}
+        run: ctest --output-on-failure --timeout 120 -C ${{ matrix.build_type }} -LE accuracy
+
+      # Replays the synthetic room loop and fails on accuracy or determinism
+      # regressions.  Release jobs only, to keep Debug jobs fast.  The gate
+      # must not pass by being skipped, so a missing test is an error.
+      - name: Accuracy gate
+        if: matrix.build_type == 'Release'
+        working-directory: build
+        run: ctest --output-on-failure -C Release -L accuracy --no-tests=error --verbose
 
       - name: Install package
         run: cmake --install build --prefix "$PWD/stage"

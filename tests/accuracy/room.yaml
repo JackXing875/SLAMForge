@@ -1,0 +1,40 @@
+# =============================================================================
+# SLAMForge — synthetic room loop (accuracy gate)
+# =============================================================================
+# Intrinsics match tests/accuracy/render_room.cpp: 640x480, no distortion.
+# The loop is 180 frames long, so loop detection may start after 100 frames.
+
+camera:
+  width: 640
+  height: 480
+  fx: 500.0
+  fy: 500.0
+  cx: 320.0
+  cy: 240.0
+
+orb:
+  num_features: 1200
+  scale_factor: 1.2
+  num_levels: 8
+  ini_threshold: 20
+  min_threshold: 7
+
+tracking:
+  min_features_for_tracking: 50
+  max_frames_between_kf: 30
+  min_frames_between_kf: 3
+  max_reprojection_error: 4.0
+  min_parallax_deg: 0.5
+
+mapping:
+  sliding_window_size: 15
+  min_observations: 3
+  max_reprojection_error: 4.0
+
+loop_closing:
+  enabled: true
+  fallback_min_match_ratio: 0.03
+  min_frame_separation: 100
+  min_consecutive_loops: 3
+
+output_format: "tum"
