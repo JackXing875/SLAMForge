@@ -1,0 +1,95 @@
+src/mapping/local_mapper.cpp
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 21-22,113-115
+tests/bench/bench_orb.cpp
+  s_c8f150ae7ae9d2::t_2d2f9dc051dd52 21,36,44,57,65,78
+tests/unit/test_local_mapper.cpp
+  s_c8f150ae7ae9d2::t_2d2f9dc051dd52 29,35,44
+config/default.yaml
+  s_c8f150ae7ae9d2::t_767daa74996c3f 26-27
+include/slamforge/core/config.h
+  s_c8f150ae7ae9d2::t_df5f47357d6eb2 32-35,40-41
+  s_c8f150ae7ae9d2::t_77578c2dde3489 104
+include/slamforge/tracking/matcher.h
+  s_c8f150ae7ae9d2::t_8d5f7f16a77654 37-39,45-47
+tests/unit/test_tracking_initialization.cpp
+  s_c8f150ae7ae9d2::t_2413e6c0aa0a55 95
+  s_c8f150ae7ae9d2::t_2d2f9dc051dd52 54-55
+  s_c8f150ae7ae9d2::t_64c5745030527a 138,141-142
+tests/unit/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_1d60a7fd5dd28b 11
+apps/slamforge_ros_node.cpp
+  s_c8f150ae7ae9d2::t_965eb0cc84f375 69,75-76
+src/features/orb_extractor.cpp
+  s_c8f150ae7ae9d2::t_c7f61c71cb87fd 43-44,46
+  s_c8f150ae7ae9d2::t_898b5c662f0bb4 36-37
+  s_c8f150ae7ae9d2::t_7e9cf8f87836ff 11,13-15,21-28,51,59,61-63,66-69,71,73-77,79,82,84,87,89
+  s_c8f150ae7ae9d2::t_5294089f536bdc 38-39,54
+  s_c8f150ae7ae9d2::t_e5836dc010052a 16-18,29-30
+include/slamforge/tracking/initializer.h
+  s_c8f150ae7ae9d2::t_2413e6c0aa0a55 63,98
+src/loop_closing/loop_closing.cpp
+  s_c8f150ae7ae9d2::t_f10702535564be 369
+src/loop_closing/verifier.cpp
+  s_c8f150ae7ae9d2::t_8d5f7f16a77654 19,34-37,39
+src/tracking/matcher.cpp
+  s_c8f150ae7ae9d2::t_8d5f7f16a77654 46
+apps/slamforge_cli.cpp
+  s_c8f150ae7ae9d2::t_965eb0cc84f375 669,675
+tests/unit/test_triangulation.cpp
+  s_c8f150ae7ae9d2::t_5294089f536bdc 31-32
+tests/unit/test_loop_closing.cpp
+  s_c8f150ae7ae9d2::t_f10702535564be 131,202
+  s_c8f150ae7ae9d2::t_2d2f9dc051dd52 25,43,76,83,106,170
+tests/unit/test_orb_extractor.cpp
+  s_c8f150ae7ae9d2::t_277ac9ec602063 1-89,91,93-131
+  s_c8f150ae7ae9d2::t_0be210bd1f45d2 90,92
+pybind/slamforge_bindings.cpp
+  s_c8f150ae7ae9d2::t_e5836dc010052a 541-542
+  s_c8f150ae7ae9d2::t_8342ab495fd48f 350-351,494,536-538,557,645-649,651
+src/core/keyframe.cpp
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 17,21
+src/core/frame.cpp
+  s_c8f150ae7ae9d2::t_df5f47357d6eb2 69
+tests/unit/test_keyframe.cpp
+  s_c8f150ae7ae9d2::t_2d2f9dc051dd52 29,33
+include/slamforge/core/camera.h
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 9,30-32
+src/tracking/tracker.cpp
+  s_c8f150ae7ae9d2::t_df5f47357d6eb2 92-98
+  s_c8f150ae7ae9d2::t_64c5745030527a 150
+  s_c8f150ae7ae9d2::t_2413e6c0aa0a55 109
+tests/unit/test_ba.cpp
+  s_c8f150ae7ae9d2::t_2d2f9dc051dd52 30,37
+src/loop_closing/detector.cpp
+  s_c8f150ae7ae9d2::t_8d5f7f16a77654 12,40-42
+tests/unit/test_config.cpp
+  s_c8f150ae7ae9d2::t_77578c2dde3489 47
+include/slamforge/features/orb_extractor.h
+  s_c8f150ae7ae9d2::t_21dc28833494f8 12-13,16,18-20,23,36-39
+src/tracking/initializer.cpp
+  s_c8f150ae7ae9d2::t_2413e6c0aa0a55 23-24,183,373
+src/core/camera.cpp
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 136-138
+include/slamforge/core/map_point.h
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 77,129
+src/core/map_point.cpp
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 35,64-65,68,143,186-187,190
+include/slamforge/mapping/local_mapper.h
+  s_c8f150ae7ae9d2::t_934c4fbdb442e6 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "46da5d125075089b263122671262a3994d0d69ca",
+  "prompts": {},
+  "sessions": {
+    "s_c8f150ae7ae9d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "56fcab0f-fd11-431b-8947-8dbea7b5595f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Schrieffer <xjack875@gmail.com>"
+    }
+  }
+}
