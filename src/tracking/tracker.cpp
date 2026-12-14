@@ -163,13 +163,18 @@ std::optional<SE3> Tracker::SynchronizeCurrentPoseFromMap() {
 // ── Main tracking entry point ──────────────────────────────────────────────
 
 std::optional<SE3> Tracker::Track(const cv::Mat& image, double timestamp) {
+    const ScopedTimer total_timer(timing_, "tracking.total");
+
     // Build Frame (extract ORB features, undistort, build grid)
     features::OrbExtractor& extractor =
         (state_ == TrackingState::NOT_INITIALIZED || state_ == TrackingState::INITIALIZING)
             ? *orb_extractor_ini_
             : *orb_extractor_;
 
-    current_frame_ = std::make_shared<Frame>(image, timestamp, extractor, camera_);
+    {
+        const ScopedTimer timer(timing_, "tracking.features");
+        current_frame_ = std::make_shared<Frame>(image, timestamp, extractor, camera_);
+    }
     used_relative_motion_ = false;
 
     // Keyframe poses and feature-to-landmark associations are shared with the
@@ -181,7 +186,7 @@ std::optional<SE3> Tracker::Track(const cv::Mat& image, double timestamp) {
     if (state_ == TrackingState::NOT_INITIALIZED) {
         state_ = TrackingState::INITIALIZING;
 
-        auto result = initializer_->Initialize(*current_frame_);
+        auto result = Initialize();
         if (result.success) {
             CreateInitialMap(result);
             state_ = TrackingState::OK;
@@ -197,7 +202,7 @@ std::optional<SE3> Tracker::Track(const cv::Mat& image, double timestamp) {
 
     // ── INITIALIZING → continue initialization attempt ─────────────────
     if (state_ == TrackingState::INITIALIZING) {
-        auto result = initializer_->Initialize(*current_frame_);
+        auto result = Initialize();
         if (result.success) {
             CreateInitialMap(result);
             state_ = TrackingState::OK;
@@ -307,9 +312,15 @@ std::optional<SE3> Tracker::Track(const cv::Mat& image, double timestamp) {
     return std::nullopt;
 }
 
+InitializationResult Tracker::Initialize() {
+    const ScopedTimer timer(timing_, "tracking.initialize");
+    return initializer_->Initialize(*current_frame_);
+}
+
 // ── Track with motion model ────────────────────────────────────────────────
 
 bool Tracker::TrackWithMotionModel() {
+    const ScopedTimer timer(timing_, "tracking.motion_model");
     if (!last_frame_ || !has_velocity_) {
         return false;
     }
@@ -399,6 +410,7 @@ bool Tracker::TrackWithMotionModel() {
 // ── Track last-frame landmarks with optical flow ──────────────────────────
 
 bool Tracker::TrackWithOpticalFlow() {
+    const ScopedTimer timer(timing_, "tracking.optical_flow");
     if (!last_frame_) {
         return false;
     }
@@ -489,6 +501,7 @@ bool Tracker::TrackWithOpticalFlow() {
 // ── Track reference keyframe ───────────────────────────────────────────────
 
 bool Tracker::TrackReferenceKeyFrame() {
+    const ScopedTimer timer(timing_, "tracking.reference_keyframe");
     if (!reference_kf_) {
         return false;
     }
@@ -558,6 +571,7 @@ bool Tracker::TrackReferenceKeyFrame() {
 // ── Track local map ────────────────────────────────────────────────────────
 
 bool Tracker::TrackLocalMap() {
+    const ScopedTimer timer(timing_, "tracking.local_map");
     // Collect all map points that could be visible
     auto all_mps = map_.GetAllMapPoints();
 
@@ -656,6 +670,7 @@ bool Tracker::TrackLocalMap() {
 // ── Frame-to-frame geometric fallback ─────────────────────────────────────
 
 bool Tracker::TrackRelativeMotion() {
+    const ScopedTimer timer(timing_, "tracking.relative_motion");
     if (!last_frame_ || last_frame_->NumKeyPoints() < 30) {
         return false;
     }
@@ -756,6 +771,7 @@ bool Tracker::TrackRelativeMotion() {
 // ── Relocalization ─────────────────────────────────────────────────────────
 
 bool Tracker::Relocalization() {
+    const ScopedTimer timer(timing_, "tracking.relocalization");
     // Try matching against recent keyframes
     auto recent_kfs = map_.GetRecentKeyFrames(5);
 
@@ -823,6 +839,7 @@ bool Tracker::Relocalization() {
 }
 
 void Tracker::InsertCurrentKeyFrame() {
+    const ScopedTimer timer(timing_, "tracking.new_keyframe");
     if (!current_frame_) {
         return;
     }

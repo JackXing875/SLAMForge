@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "slamforge/core/config.h"
+#include "slamforge/core/timing.h"
 #include "slamforge/loop_closing/corrector.h"
 #include "slamforge/loop_closing/detector.h"
 #include "slamforge/loop_closing/verifier.h"
@@ -76,6 +77,9 @@ public:
     /// @brief Approximate queue size.
     int QueueSize() const;
 
+    /// @brief Wall time spent in each loop-closing stage so far.
+    const TimingStats& Timing() const { return timing_; }
+
     // ── State ───────────────────────────────────────────────────────────────
 
     /// @brief Number of loops closed since start.
@@ -108,6 +112,7 @@ private:
     LoopCorrector corrector_;
 
     mutable std::mutex correction_mutex_;
+    TimingStats timing_;
     std::vector<PendingLoop> pending_loops_;
     std::vector<LoopCorrection> applied_corrections_;
     bool final_search_done_ = false;

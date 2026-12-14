@@ -22,6 +22,8 @@ with slamforge.System(cfg) as slam:  # ProcessingMode.OFFLINE by default
 
 slam.save_trajectory("trajectory.txt", "tum")  # loop-corrected camera-to-world poses
 points = slam.map_points()                     # (N x 3) numpy array
+for stage in slam.timing():                    # wall time per pipeline stage
+    print(stage["name"], stage["count"], stage["mean_ms"])
 ```
 
 The lower-level building blocks (`Tracker`, `LocalMapper`, `Map`,

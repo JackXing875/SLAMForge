@@ -78,6 +78,12 @@ class BindingTest(unittest.TestCase):
         self.assertGreaterEqual(slam.num_keyframes, 2)
         self.assertEqual(slam.map_points().shape, (slam.num_map_points, 3))
 
+        stages = {stage["name"]: stage for stage in slam.timing()}
+        self.assertEqual(stages["tracking.total"]["count"], len(self.frames))
+        self.assertGreaterEqual(stages["tracking.total"]["total_ms"],
+                                stages["tracking.total"]["max_ms"])
+        self.assertIn("mapping.local_ba", stages)
+
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trajectory.txt"
             slam.save_trajectory(str(path), "tum")

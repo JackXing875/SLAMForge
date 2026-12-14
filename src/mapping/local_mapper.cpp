@@ -106,6 +106,7 @@ void LocalMapper::Run() {
         // Process the new keyframe
         auto graph_lock = map_.AcquireGraphLock();
         try {
+            const ScopedTimer timer(timing_, "mapping.total");
             ProcessNewKeyFrame();
             CreateNewMapPoints();
             CullMapPoints();
@@ -136,6 +137,7 @@ void LocalMapper::Run() {
 // ── Processing steps ────────────────────────────────────────────────────────
 
 void LocalMapper::ProcessNewKeyFrame() {
+    const ScopedTimer timer(timing_, "mapping.process_keyframe");
     if (!current_kf_)
         return;
 
@@ -154,6 +156,7 @@ void LocalMapper::ProcessNewKeyFrame() {
 }
 
 void LocalMapper::CreateNewMapPoints() {
+    const ScopedTimer timer(timing_, "mapping.triangulation");
     if (!current_kf_)
         return;
 
@@ -195,6 +198,7 @@ void LocalMapper::CreateNewMapPoints() {
 }
 
 void LocalMapper::CullMapPoints() {
+    const ScopedTimer timer(timing_, "mapping.cull_points");
     auto all_mps = map_.GetAllMapPoints();
     for (auto& mp : all_mps) {
         if (!mp)
@@ -212,6 +216,7 @@ void LocalMapper::CullMapPoints() {
 }
 
 void LocalMapper::LocalBundleAdjustment() {
+    const ScopedTimer timer(timing_, "mapping.local_ba");
     if (!current_kf_)
         return;
 

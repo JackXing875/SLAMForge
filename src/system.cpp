@@ -7,6 +7,8 @@
 #include <opencv2/core/utility.hpp>
 
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include "slamforge/core/frame.h"
 #include "slamforge/core/map.h"
@@ -57,7 +59,10 @@ std::optional<SE3> System::TrackMonocular(const cv::Mat& image, double timestamp
     if (mode_ == ProcessingMode::kOffline && keyframes > synchronized_keyframes_) {
         // Never outrun local mapping at a keyframe boundary, and report the
         // pose refined by local bundle adjustment.
-        local_mapper_->WaitUntilIdle();
+        {
+            const ScopedTimer timer(timing_, "system.wait_for_mapping");
+            local_mapper_->WaitUntilIdle();
+        }
         synchronized_keyframes_ = keyframes;
         if (pose) {
             pose = tracker_->SynchronizeCurrentPoseFromMap();
@@ -77,6 +82,7 @@ void System::Shutdown() {
         return;
     }
     shut_down_ = true;
+    const ScopedTimer timer(timing_, "system.finalize");
 
     // Drain local mapping first.  Loop correction is applied only after
     // tracking and mapping stop, so no worker changes coordinates underneath
@@ -129,6 +135,21 @@ std::size_t System::NumMapPoints() const {
 
 int System::NumLoopsClosed() const {
     return loop_closing_ ? loop_closing_->NumLoopsClosed() : 0;
+}
+
+std::vector<StageTiming> System::Timing() const {
+    std::vector<StageTiming> stages = tracker_->Timing().Snapshot();
+    const auto append = [&stages](const TimingStats& stats) {
+        for (StageTiming& stage : stats.Snapshot()) {
+            stages.push_back(std::move(stage));
+        }
+    };
+    append(local_mapper_->Timing());
+    if (loop_closing_) {
+        append(loop_closing_->Timing());
+    }
+    append(timing_);
+    return stages;
 }
 
 const Map& System::GetMap() const {

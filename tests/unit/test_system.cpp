@@ -6,8 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "slamforge/core/frame.h"
@@ -107,6 +109,34 @@ TEST_F(SystemTest, TracksSequenceAndBuffersTrajectory) {
         EXPECT_LT(trajectory[i - 1].timestamp, trajectory[i].timestamp);
     }
     EXPECT_GT(trajectory.back().Tcw.translation().norm(), 1e-6);
+}
+
+TEST_F(SystemTest, ReportsStageTiming) {
+    System system(TestConfig());
+    TrackAll(system, frames_);
+    system.Shutdown();
+
+    const std::vector<StageTiming> stages = system.Timing();
+    const auto find = [&stages](const std::string& name) -> const StageTiming* {
+        for (const StageTiming& stage : stages) {
+            if (stage.name == name) {
+                return &stage;
+            }
+        }
+        return nullptr;
+    };
+    const StageTiming* total = find("tracking.total");
+    ASSERT_NE(total, nullptr);
+    EXPECT_EQ(total->count, static_cast<std::int64_t>(frames_.size()));
+    for (const char* name :
+         {"tracking.features", "tracking.initialize", "tracking.local_map", "mapping.total",
+          "mapping.local_ba", "system.wait_for_mapping", "system.finalize"}) {
+        EXPECT_NE(find(name), nullptr) << name;
+    }
+    for (const StageTiming& stage : stages) {
+        EXPECT_GT(stage.count, 0) << stage.name;
+        EXPECT_GE(stage.total_ms, stage.max_ms) << stage.name;
+    }
 }
 
 TEST_F(SystemTest, ShutdownIsIdempotentAndEndsTracking) {
