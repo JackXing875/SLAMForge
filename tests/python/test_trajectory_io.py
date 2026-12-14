@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from trajectory_io import (
     align_trajectory,
     associate_trajectories,
+    compute_rpe,
     load_trajectory_full,
     save_trajectory,
 )
@@ -74,6 +75,36 @@ class TrajectoryAssociationTest(unittest.TestCase):
         np.testing.assert_allclose(loaded_positions, positions)
         np.testing.assert_allclose(loaded_timestamps, timestamps)
         np.testing.assert_allclose(loaded_quaternions, quaternions)
+
+
+
+class RelativePoseErrorTest(unittest.TestCase):
+    def test_rpe_matches_per_pair_reference(self):
+        rng = np.random.default_rng(42)
+        est = rng.normal(size=(15, 3))[::2]
+        gt = rng.normal(size=(15, 3))[::2]
+        for delta in (0, 1, 3, len(est) - 1):
+            with self.subTest(delta=delta):
+                errors = np.array([
+                    np.linalg.norm((est[i + delta] - est[i]) - (gt[i + delta] - gt[i]))
+                    for i in range(len(est) - delta)
+                ])
+                expected = [
+                    np.sqrt(np.mean(errors**2)), errors.mean(), np.median(errors),
+                    errors.std(), errors.min(), errors.max(),
+                ]
+                stats = compute_rpe(est, gt, delta)
+                np.testing.assert_allclose(
+                    [stats[key] for key in ("rmse", "mean", "median", "std", "min", "max")],
+                    expected,
+                )
+
+    def test_no_frame_pair_preserves_zero_stats(self):
+        poses = np.zeros((2, 3))
+        self.assertEqual(
+            compute_rpe(poses, poses, delta=2),
+            dict(rmse=0.0, mean=0.0, median=0.0, std=0.0, min=0.0, max=0.0),
+        )
 
 
 if __name__ == "__main__":

@@ -345,17 +345,9 @@ def compute_rpe(
     if n <= delta:
         return {"rmse": 0.0, "mean": 0.0, "median": 0.0, "std": 0.0, "min": 0.0, "max": 0.0}
 
-    errors = []
-    for i in range(n - delta):
-        # Relative motion in estimated
-        est_rel = est[i + delta] - est[i]
-        # Relative motion in ground truth
-        gt_rel = gt[i + delta] - gt[i]
-        # Translational error
-        error = np.linalg.norm(est_rel - gt_rel)
-        errors.append(error)
-
-    errors = np.array(errors)
+    est_rel = est[delta:] - est[:n - delta]
+    gt_rel = gt[delta:] - gt[:n - delta]
+    errors = np.linalg.norm(est_rel - gt_rel, axis=1)
 
     return {
         "rmse": float(np.sqrt(np.mean(errors**2))),
