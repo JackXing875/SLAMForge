@@ -6,3 +6,4 @@ out/
 docs/
 *.onnx
 __pycache__/
+datasets/

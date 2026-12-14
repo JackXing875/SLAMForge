@@ -1,0 +1,49 @@
+# =============================================================================
+# SLAMForge — TUM RGB-D dataset, Freiburg 2 sequences (monocular, RGB only)
+# =============================================================================
+# 640x480 color images at 30 Hz from a Kinect.  Intrinsics and distortion are
+# the published calibration of the Freiburg 2 RGB camera.
+#
+# Loop closing is disabled while it is rewritten (ROADMAP phase 3), as in the
+# EuRoC and KITTI configurations, so benchmarks measure the monocular core.
+
+camera:
+  width: 640
+  height: 480
+  fx: 520.908620
+  fy: 521.007327
+  cx: 325.141442
+  cy: 249.701764
+  k1: 0.231222
+  k2: -0.784899
+  p1: -0.003257
+  p2: -0.000105
+  k3: 0.917205
+
+orb:
+  num_features: 1000
+  scale_factor: 1.2
+  num_levels: 8
+  ini_threshold: 20
+  min_threshold: 7
+  patch_size: 31
+
+tracking:
+  min_features_for_tracking: 50
+  max_frames_between_kf: 30  # 30 Hz: at least one keyframe per second
+  min_frames_between_kf: 3
+  max_reprojection_error: 4.0
+  min_parallax_deg: 1.0
+
+mapping:
+  sliding_window_size: 20
+  min_observations: 3
+  max_reprojection_error: 4.0
+
+loop_closing:
+  enabled: false
+  min_match_ratio: 0.03
+  min_frame_separation: 500
+  min_consecutive_loops: 3
+
+output_format: "tum"

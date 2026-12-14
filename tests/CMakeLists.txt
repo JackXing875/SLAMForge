@@ -37,6 +37,14 @@ if(SLAMFORGE_PYTHON_TESTS_ENABLED)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 
+    add_test(
+        NAME test_benchmark_tools
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/python/test_benchmark_tools.py"
+    )
+    set_tests_properties(test_benchmark_tools PROPERTIES
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    )
+
     # A degenerate alignment must fail with a non-zero exit status;
     # otherwise shell scripts and CI report a false successful
     # evaluation.
