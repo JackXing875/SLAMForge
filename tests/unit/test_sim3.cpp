@@ -260,16 +260,3 @@ TEST(Sim3Test, ComputeFromThreePoints) {
     EXPECT_NEAR((S.R - R).norm(), 0.0, 1e-6);
     EXPECT_NEAR((S.t - t).norm(), 0.0, 1e-6);
 }
-
-// ── Sim3 to SE3 conversion ────────────────────────────────────────────────────
-
-TEST(Sim3Test, Sim3ToSE3_DropsScale) {
-    Mat3 R = Eigen::AngleAxisd(0.4, Vec3::UnitX()).toRotationMatrix();
-    Vec3 t(1, 2, 3);
-    Scalar s = 2.5;
-    Sim3 S = MakeSim3(R, t, s);
-
-    SE3 T = Sim3ToSE3(S);
-    EXPECT_NEAR((T.rotation() - R).norm(), 0.0, 1e-10);
-    EXPECT_NEAR((T.translation() - t).norm(), 0.0, 1e-10);
-}

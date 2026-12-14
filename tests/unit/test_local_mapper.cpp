@@ -26,14 +26,13 @@ protected:
         Frame::ResetIdCounter();
         MapPoint::ResetIdCounter();
 
-        Camera::CameraParams params{500, 500, 320, 240, 0, 0, 0, 0, 0, 640, 480};
-        camera_ = Camera::FromParams(params);
+        camera_ = Camera(500, 500, 320, 240, 640, 480);
 
         image_ = cv::Mat(480, 640, CV_8UC1, cv::Scalar(128));
         cv::rectangle(image_, cv::Rect(100, 100, 80, 80), cv::Scalar(255), -1);
         cv::rectangle(image_, cv::Rect(350, 150, 80, 80), cv::Scalar(0), -1);
 
-        features::OrbExtractor::Options orb_opts;
+        OrbConfig orb_opts;
         orb_opts.num_features = 500;
         extractor_ = std::make_unique<features::OrbExtractor>(orb_opts);
 
@@ -42,7 +41,7 @@ protected:
         map_cfg.min_observations = 2;
         map_cfg.max_reprojection_error = 4.0;
 
-        mapper_ = std::make_unique<mapping::LocalMapper>(map_, camera_, map_cfg, *extractor_);
+        mapper_ = std::make_unique<mapping::LocalMapper>(map_, camera_, map_cfg);
     }
 
     void TearDown() override {
@@ -62,7 +61,6 @@ TEST_F(LocalMapperTest, InitialState) {
     EXPECT_FALSE(mapper_->IsRunning());
     EXPECT_FALSE(mapper_->IsFinished());
     EXPECT_EQ(mapper_->QueueSize(), 0);
-    EXPECT_TRUE(mapper_->IsAcceptingKeyFrames());
 }
 
 TEST_F(LocalMapperTest, StartStop) {
@@ -99,19 +97,6 @@ TEST_F(LocalMapperTest, InsertKeyFrame) {
     kf2->SetPose(SE3::Identity());
     mapper_->InsertKeyFrame(kf2);
     EXPECT_EQ(mapper_->QueueSize(), 2);
-}
-
-TEST_F(LocalMapperTest, SetAcceptKeyFrames) {
-    mapper_->SetAcceptKeyFrames(false);
-    EXPECT_FALSE(mapper_->IsAcceptingKeyFrames());
-
-    // Insert should be ignored
-    auto kf = std::make_shared<KeyFrame>(image_, 0.0, *extractor_, camera_);
-    mapper_->InsertKeyFrame(kf);
-    EXPECT_EQ(mapper_->QueueSize(), 0);
-
-    mapper_->SetAcceptKeyFrames(true);
-    EXPECT_TRUE(mapper_->IsAcceptingKeyFrames());
 }
 
 TEST_F(LocalMapperTest, WaitUntilIdleIncludesCurrentlyProcessingKeyFrame) {

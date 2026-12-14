@@ -4,8 +4,6 @@
 
 #include "slamforge/core/map_point.h"
 
-#include <cmath>
-
 namespace slamforge {
 
 std::atomic<uint64_t> MapPoint::next_id_{1};  // id=0 is the invalid sentinel
@@ -34,7 +32,7 @@ void MapPoint::SetDescriptor(const cv::Mat& desc) {
 
 int MapPoint::Observations() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
-    return observations_;
+    return static_cast<int>(observed_by_.size());
 }
 
 void MapPoint::AddObservation(FrameId frame_id) {
@@ -44,19 +42,11 @@ void MapPoint::AddObservation(FrameId frame_id) {
         return;
     }
 
-    observations_ = static_cast<int>(observed_by_.size());
-
     // A keyframe observation is a verified find.  Counting it here gives
     // newly triangulated two-view points a meaningful initial quality ratio
     // instead of treating them as never observed.
     ++visible_count_;
     ++found_count_;
-}
-
-void MapPoint::EraseObservation(FrameId frame_id) {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    observed_by_.erase(frame_id);
-    observations_ = static_cast<int>(observed_by_.size());
 }
 
 void MapPoint::UpdateNormal(const Vec3& camera_center) {
@@ -71,10 +61,11 @@ void MapPoint::UpdateNormal(const Vec3& camera_center) {
 
     std::lock_guard<std::mutex> lock(data_mutex_);
     // Running average: blend old normal with new viewing direction
-    if (observations_ <= 1) {
+    const auto observations = static_cast<int>(observed_by_.size());
+    if (observations <= 1) {
         normal_ = view_dir;
     } else {
-        double weight = 1.0 / observations_;
+        double weight = 1.0 / observations;
         normal_ = (normal_ * (1.0 - weight) + view_dir * weight).normalized();
     }
 }
@@ -82,16 +73,6 @@ void MapPoint::UpdateNormal(const Vec3& camera_center) {
 FrameId MapPoint::ReferenceFrame() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     return reference_frame_;
-}
-
-void MapPoint::SetObserved(bool val) {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    is_observed_ = val;
-}
-
-bool MapPoint::IsObserved() const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    return is_observed_;
 }
 
 bool MapPoint::MarkObserved() {
@@ -132,11 +113,6 @@ void MapPoint::ResetFound() {
     is_observed_ = false;
 }
 
-void MapPoint::SetReferenceFrame(FrameId ref_frame) {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    reference_frame_ = ref_frame;
-}
-
 bool MapPoint::IsBad() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     return is_bad_;
@@ -164,7 +140,7 @@ bool MapPoint::IsEraseReady(int min_observations) const {
     // Ready to erase if:
     // 1. Too few observations AND
     // 2. Either never found (found_count_ == 0) or found ratio < 25%
-    if (observations_ >= min_observations)
+    if (static_cast<int>(observed_by_.size()) >= min_observations)
         return false;
 
     // For recently created points (first 2 frames), don't erase yet
@@ -196,36 +172,9 @@ int MapPoint::VisibleCount() const {
     return visible_count_;
 }
 
-int MapPoint::FramesSinceCreation() const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    return frames_since_creation_;
-}
-
 void MapPoint::IncrementFrame() {
     std::lock_guard<std::mutex> lock(data_mutex_);
     ++frames_since_creation_;
-}
-
-int MapPoint::PredictScale(float current_dist, int num_levels, float /*scale_factor*/,
-                           float log_scale_factor) const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-
-    // For the first observation, predict level 0
-    if (max_distance_ <= 0.0f) {
-        return 0;
-    }
-
-    // Ratio of max observable distance to current distance
-    float ratio = max_distance_ / current_dist;
-
-    // Convert ratio to pyramid level
-    int level = static_cast<int>(std::ceil(std::log(ratio) / log_scale_factor));
-    if (level < 0)
-        level = 0;
-    if (level >= num_levels)
-        level = num_levels - 1;
-
-    return level;
 }
 
 void MapPoint::Replace(MapPoint* other) {
@@ -234,14 +183,11 @@ void MapPoint::Replace(MapPoint* other) {
 
     std::scoped_lock data_lock(data_mutex_, other->data_mutex_);
 
-    int my_original_obs = observations_;
-    int other_original_obs = other->observations_;
+    const auto my_original_obs = observed_by_.size();
+    const auto other_original_obs = other->observed_by_.size();
 
     // Transfer observations from other to this
-    for (const auto& obs : other->observed_by_) {
-        observed_by_.insert(obs);
-    }
-    observations_ = static_cast<int>(observed_by_.size());
+    observed_by_.insert(other->observed_by_.begin(), other->observed_by_.end());
 
     // If other has more observations, adopt its position (more trusted)
     if (other_original_obs > my_original_obs) {
@@ -256,7 +202,6 @@ void MapPoint::Replace(MapPoint* other) {
 
     // The absorbed point must no longer be used by tracking or optimization.
     other->is_bad_ = true;
-    other->observations_ = 0;
     other->observed_by_.clear();
     other->found_count_ = 0;
     other->visible_count_ = 0;

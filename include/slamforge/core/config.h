@@ -29,12 +29,16 @@ struct CameraConfig {
 // ── ORB feature configuration ────────────────────────────────────────────────
 
 /// @brief ORB feature extractor parameters.
+///
+/// The threshold names follow ORB-SLAM, but OpenCV's ORB has no two-stage
+/// FAST threshold: `min_threshold` is the FAST threshold and `ini_threshold`
+/// is the image-border margin of the selected keypoints.
 struct OrbConfig {
     int num_features = 1200;    ///< Target number of features per frame
     double scale_factor = 1.2;  ///< Pyramid scale factor between levels
     int num_levels = 8;         ///< Number of pyramid levels
-    int ini_threshold = 20;     ///< FAST initial threshold
-    int min_threshold = 7;      ///< FAST minimum threshold
+    int ini_threshold = 20;     ///< Keypoints closer than this to the border are dropped
+    int min_threshold = 7;      ///< FAST corner threshold
     int patch_size = 31;        ///< ORB descriptor patch size
 };
 
@@ -97,15 +101,7 @@ struct SystemConfig {
     DenseMappingConfig dense_mapping;
     LoopClosingConfig loop_closing;
 
-    /// Input / output.
-    std::string input_video;
-    std::string output_trajectory;
-    std::string output_format = "tum";  ///< "tum", "kitti", "euroc"
-
-    /// Performance.
-    bool enable_viewer = true;   ///< Enable real-time visualization
-    bool enable_logging = true;  ///< Enable structured logging
-    int log_level = 2;           ///< 0=trace, 1=debug, 2=info, 3=warn, 4=error
+    std::string output_format = "tum";  ///< Trajectory format: "tum", "kitti" or "euroc"
 
     /// @brief Load configuration from a YAML file.
     /// @param path Path to the YAML configuration file.

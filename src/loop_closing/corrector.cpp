@@ -80,7 +80,6 @@ SE3 ApplyLoopCorrectionToPose(const SE3& Tcw, const geometry::Sim3& correction) 
 void LoopCorrector::CorrectLoop(std::shared_ptr<KeyFrame> current_kf,
                                 std::shared_ptr<KeyFrame> matched_kf,
                                 const geometry::Sim3& S_cw_correct,
-                                const std::vector<std::pair<int, int>>& /*matches*/,
                                 const std::vector<MapPointId>& matched_mps_cur,
                                 const std::vector<MapPointId>& matched_mps_cand, Map& map) {
     if (!current_kf || !matched_kf || current_kf->Id().id <= matched_kf->Id().id ||

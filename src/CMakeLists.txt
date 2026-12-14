@@ -6,7 +6,6 @@ configure_file(
 )
 
 add_library(slamforge_core STATIC
-    version.cpp
     core/camera.cpp
     core/config.cpp
     core/feature_grid.cpp
@@ -18,7 +17,6 @@ add_library(slamforge_core STATIC
     features/orb_extractor.cpp
     geometry/se3.cpp
     geometry/triangulation.cpp
-    geometry/epipolar.cpp
     geometry/pnp.cpp
     geometry/sim3.cpp
     tracking/matcher.cpp

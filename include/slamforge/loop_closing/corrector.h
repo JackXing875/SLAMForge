@@ -55,7 +55,6 @@ public:
     /// @param map              The global map to update.
     void CorrectLoop(std::shared_ptr<KeyFrame> current_kf, std::shared_ptr<KeyFrame> matched_kf,
                      const geometry::Sim3& S_cw_correct,
-                     const std::vector<std::pair<int, int>>& matches,
                      const std::vector<MapPointId>& matched_mps_cur,
                      const std::vector<MapPointId>& matched_mps_cand, Map& map);
 

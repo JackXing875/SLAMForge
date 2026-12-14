@@ -12,16 +12,14 @@
 #include "slamforge/core/keyframe.h"
 #include "slamforge/core/map.h"
 #include "slamforge/core/map_point.h"
-#include "slamforge/features/orb_extractor.h"
 #include "slamforge/geometry/triangulation.h"
 #include "slamforge/optimization/ba.h"
 #include "slamforge/tracking/matcher.h"
 
 namespace slamforge::mapping {
 
-LocalMapper::LocalMapper(Map& map, const Camera& camera, const MappingConfig& config,
-                         features::OrbExtractor& extractor)
-    : map_(map), camera_(camera), config_(config), extractor_(extractor) {}
+LocalMapper::LocalMapper(Map& map, const Camera& camera, const MappingConfig& config)
+    : map_(map), camera_(camera), config_(config) {}
 
 LocalMapper::~LocalMapper() {
     Stop();
@@ -70,9 +68,6 @@ void LocalMapper::RequestStop() {
 }
 
 void LocalMapper::InsertKeyFrame(std::shared_ptr<KeyFrame> kf) {
-    if (!accept_keyframes_)
-        return;
-
     {
         std::lock_guard<std::mutex> lock(mutex_);
         new_keyframes_.push(std::move(kf));
@@ -115,20 +110,9 @@ void LocalMapper::Run() {
             CreateNewMapPoints();
             CullMapPoints();
             LocalBundleAdjustment();
-            // Keyframe culling remains disabled until it can atomically erase
-            // landmark observations and graph edges.  Merely setting IsBad,
-            // as the old implementation did, left stale observations behind
-            // and destroyed the temporal chain needed for recovery.
-
-            // Periodically clean up bad map points from the map
-            {
-                auto all_mps = map_.GetAllMapPoints();
-                for (const auto& mp : all_mps) {
-                    if (mp && mp->IsEraseReady(config_.min_observations)) {
-                        map_.EraseMapPoint(mp->Id());
-                    }
-                }
-            }
+            // Keyframe culling is not implemented yet: it must atomically
+            // erase landmark observations and graph edges, and merely marking
+            // keyframes bad leaves stale observations behind.
         } catch (const std::exception& e) {
             std::cerr << "[LocalMapper] Exception: " << e.what() << "\n";
         }
@@ -307,48 +291,6 @@ void LocalMapper::LocalBundleAdjustment() {
 
     optimization::LocalBundleAdjuster adjuster(camera_, ba_opts);
     adjuster.Optimize(local_kfs, fixed_kfs, map_points);
-}
-
-void LocalMapper::CullKeyFrames() {
-    // Cull redundant keyframes: >90% of map points are seen by at least
-    // 3 other keyframes in the same or finer scale
-    if (!current_kf_)
-        return;
-
-    // Redundancy is a local property.  Re-scanning every keyframe and every
-    // feature after each insertion was quadratic in map size.
-    auto local_candidates =
-        current_kf_->GetBestCovisibilityKeyFrames(static_cast<int>(config_.sliding_window_size));
-    for (auto* kf : local_candidates) {
-        if (!kf || kf->IsBad())
-            continue;
-
-        // Don't cull the current or most recent KF
-        if (kf == current_kf_.get())
-            continue;
-
-        int total_mps = 0;
-        int redundant_mps = 0;
-
-        for (int i = 0; i < kf->NumKeyPoints(); ++i) {
-            MapPointId mp_id = kf->MapPointIdAt(i);
-            if (mp_id.id == 0)
-                continue;
-
-            total_mps++;
-            const auto mp = map_.GetMapPoint(mp_id);
-            if (mp && !mp->IsBad() && mp->Observations() >= 4) {
-                redundant_mps++;
-            }
-        }
-
-        if (total_mps > 0) {
-            double ratio = static_cast<double>(redundant_mps) / total_mps;
-            if (ratio > 0.9) {
-                kf->SetBad(true);
-            }
-        }
-    }
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

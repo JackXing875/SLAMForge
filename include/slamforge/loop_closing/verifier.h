@@ -31,7 +31,6 @@ namespace loop_closing {
 struct VerificationResult {
     bool valid = false;
     geometry::Sim3 S_cw;                       ///< Sim(3) correction for current KF
-    std::vector<std::pair<int, int>> matches;  ///< 2D-2D matches (idx_cur, idx_cand)
     std::vector<MapPointId> matched_mps_cur;   ///< Matched MPs in current KF
     std::vector<MapPointId> matched_mps_cand;  ///< Matched MPs in candidate KF
     int num_inliers = 0;
@@ -63,10 +62,6 @@ public:
                               std::shared_ptr<KeyFrame> candidate_kf, Map& map);
 
 private:
-    /// @brief Match descriptors of two keyframes with a Lowe ratio test.
-    int MatchDescriptors(std::shared_ptr<KeyFrame> kf1, std::shared_ptr<KeyFrame> kf2,
-                         std::vector<std::pair<int, int>>& matches);
-
     /// @brief Build 3D-3D correspondences from matched features that have MapPoints.
     int Build3DCorrespondences(std::shared_ptr<KeyFrame> kf_cur, std::shared_ptr<KeyFrame> kf_cand,
                                const std::vector<std::pair<int, int>>& matches, Map& map,

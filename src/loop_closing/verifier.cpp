@@ -5,7 +5,6 @@
 #include "slamforge/loop_closing/verifier.h"
 
 #include <opencv2/calib3d.hpp>
-#include <opencv2/features2d.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +16,7 @@
 #include "slamforge/core/map.h"
 #include "slamforge/core/map_point.h"
 #include "slamforge/geometry/pnp.h"
-#include "slamforge/geometry/triangulation.h"
+#include "slamforge/tracking/matcher.h"
 
 namespace slamforge::loop_closing {
 
@@ -32,11 +31,12 @@ VerificationResult LoopVerifier::Verify(std::shared_ptr<KeyFrame> current_kf,
         return result;
 
     // Step 1: descriptor matching
-    std::vector<std::pair<int, int>> matches;
-    const int n_initial = MatchDescriptors(current_kf, candidate_kf, matches);
-    result.num_initial_matches = n_initial;
+    std::vector<std::pair<int, int>> matches = tracking::FeatureMatcher::MatchByDescriptor(
+        current_kf->Descriptors(), candidate_kf->Descriptors(),
+        static_cast<float>(config_.descriptor_ratio), false);
+    result.num_initial_matches = static_cast<int>(matches.size());
 
-    if (n_initial < config_.min_matches) {
+    if (result.num_initial_matches < config_.min_matches) {
         return result;
     }
 
@@ -212,7 +212,6 @@ VerificationResult LoopVerifier::Verify(std::shared_ptr<KeyFrame> current_kf,
     result.num_inliers = result.num_reprojection_inliers > 0
                              ? std::min(sim3_result.num_inliers, result.num_reprojection_inliers)
                              : sim3_result.num_inliers;
-    result.matches = matches;
 
     // Collect matched map point IDs
     for (int idx : sim3_result.inlier_indices) {
@@ -227,37 +226,6 @@ VerificationResult LoopVerifier::Verify(std::shared_ptr<KeyFrame> current_kf,
     }
 
     return result;
-}
-
-int LoopVerifier::MatchDescriptors(std::shared_ptr<KeyFrame> kf1, std::shared_ptr<KeyFrame> kf2,
-                                   std::vector<std::pair<int, int>>& matches) {
-    if (!kf1 || !kf2)
-        return 0;
-
-    const auto& desc1 = kf1->Descriptors();
-    const auto& desc2 = kf2->Descriptors();
-
-    // Descriptor-based matching with ratio test
-    cv::BFMatcher matcher(cv::NORM_HAMMING, false);
-    std::vector<std::vector<cv::DMatch>> knn_matches;
-    matcher.knnMatch(desc1, desc2, knn_matches, 2);
-
-    matches.clear();
-    matches.reserve(knn_matches.size());
-
-    for (size_t i = 0; i < knn_matches.size(); ++i) {
-        const auto& knn = knn_matches[i];
-        if (knn.size() >= 2) {
-            if (static_cast<double>(knn[0].distance) <
-                config_.descriptor_ratio * static_cast<double>(knn[1].distance)) {
-                matches.emplace_back(knn[0].queryIdx, knn[0].trainIdx);
-            }
-        } else if (knn.size() == 1) {
-            matches.emplace_back(knn[0].queryIdx, knn[0].trainIdx);
-        }
-    }
-
-    return static_cast<int>(matches.size());
 }
 
 int LoopVerifier::Build3DCorrespondences(std::shared_ptr<KeyFrame> kf_cur,

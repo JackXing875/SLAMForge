@@ -111,11 +111,6 @@ public:
     std::vector<int> GetFeaturesInArea(float x, float y, float radius, int min_level = -1,
                                        int max_level = -1) const;
 
-    // ── Keyframe flag ──────────────────────────────────────────────────────
-
-    bool IsKeyFrame() const { return is_keyframe_; }
-    void SetKeyFrame(bool is_kf) { is_keyframe_ = is_kf; }
-
     // ── Camera ─────────────────────────────────────────────────────────────
 
     const Camera& GetCamera() const { return camera_; }
@@ -143,8 +138,6 @@ private:
 
     std::vector<MapPointId> map_point_ids_;
     FeatureGrid grid_;
-
-    bool is_keyframe_ = false;
 
     static uint64_t next_id_;
 };

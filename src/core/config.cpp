@@ -50,9 +50,6 @@ SystemConfig SystemConfig::Default() {
     cfg.loop_closing.min_consecutive_loops = 3;
     cfg.loop_closing.min_frame_separation = 500;
 
-    cfg.enable_viewer = true;
-    cfg.enable_logging = true;
-    cfg.log_level = 2;
     cfg.output_format = "tum";
 
     return cfg;
@@ -153,23 +150,8 @@ std::optional<SystemConfig> SystemConfig::LoadFromYAML(const std::string& path) 
         }
 
         // ── General ───────────────────────────────────────────────────────
-        if (root["output_trajectory"]) {
-            cfg.output_trajectory = root["output_trajectory"].as<std::string>();
-        }
         if (root["output_format"]) {
             cfg.output_format = root["output_format"].as<std::string>();
-        }
-        if (root["input_video"]) {
-            cfg.input_video = root["input_video"].as<std::string>();
-        }
-        if (root["enable_viewer"]) {
-            cfg.enable_viewer = root["enable_viewer"].as<bool>(cfg.enable_viewer);
-        }
-        if (root["enable_logging"]) {
-            cfg.enable_logging = root["enable_logging"].as<bool>(cfg.enable_logging);
-        }
-        if (root["log_level"]) {
-            cfg.log_level = root["log_level"].as<int>(cfg.log_level);
         }
 
         return cfg;

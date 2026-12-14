@@ -21,10 +21,6 @@ class Camera;
 class Frame;
 class MapPoint;
 
-namespace features {
-class OrbExtractor;
-}
-
 namespace tracking {
 
 /// @brief Result of two-view monocular initialization.
@@ -63,10 +59,8 @@ public:
     };
 
     /// @param camera    Camera model for projection / unprojection.
-    /// @param extractor ORB extractor for initialization (more features).
     /// @param opts      Configuration options.
-    MonocularInitializer(const Camera& camera, features::OrbExtractor& extractor,
-                         const Options& opts);
+    MonocularInitializer(const Camera& camera, const Options& opts);
 
     /// @brief Process a frame for initialization.
     ///
@@ -81,12 +75,8 @@ public:
     /// @brief Reset to initial state.
     void Reset();
 
-    /// @brief Whether a reference frame is stored.
-    bool HasReference() const { return reference_frame_ != nullptr; }
-
 private:
     const Camera& camera_;
-    features::OrbExtractor& extractor_;
     Options opts_;
 
     std::shared_ptr<Frame> reference_frame_;
@@ -105,9 +95,7 @@ private:
     std::vector<std::pair<Mat3, Vec3>> DecomposeH(const cv::Mat& H, const cv::Mat& K) const;
 
     /// Decompose E into [R|t] candidates (4).
-    std::vector<std::pair<Mat3, Vec3>> DecomposeE(const cv::Mat& E, const cv::Mat& K,
-                                                  const std::vector<cv::Point2f>& pts1_norm,
-                                                  const std::vector<cv::Point2f>& pts2_norm) const;
+    std::vector<std::pair<Mat3, Vec3>> DecomposeE(const cv::Mat& E) const;
 
     /// Test a motion candidate: triangulate and count valid points.
     int CheckMotion(const Mat3& R, const Vec3& t, const std::vector<cv::Point2f>& pts1,

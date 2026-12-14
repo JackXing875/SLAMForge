@@ -51,8 +51,8 @@ Camera TestCamera() {
     return Camera(500.0, 500.0, 320.0, 240.0, 640, 480);
 }
 
-features::OrbExtractor::Options TestOrbOptions() {
-    features::OrbExtractor::Options options;
+OrbConfig TestOrbOptions() {
+    OrbConfig options;
     options.num_features = 1000;
     options.num_levels = 8;
     return options;
@@ -92,7 +92,7 @@ TEST_F(TrackingInitializationTest, InitializerKeepsReferenceAndParallelAssociati
     options.min_matches = tracking_config.min_features_for_tracking;
     options.min_parallax_deg = tracking_config.min_parallax_deg;
     options.max_reproj_error = tracking_config.max_reprojection_error;
-    tracking::MonocularInitializer initializer(camera, extractor, options);
+    tracking::MonocularInitializer initializer(camera, options);
 
     Frame reference_frame(reference_, kReferenceTimestamp, extractor, camera);
     Frame current_frame(current_, kCurrentTimestamp, extractor, camera);
@@ -135,10 +135,11 @@ TEST_F(TrackingInitializationTest, TrackerCreatesUsableTwoViewMap) {
     const auto pose = tracker.Track(current_, kCurrentTimestamp);
 
     ASSERT_TRUE(pose.has_value());
+    const SE3 T_cw = pose.value_or(SE3::Identity());
     ASSERT_TRUE(tracker.IsInitialized());
     ASSERT_NE(tracker.CurrentFrame(), nullptr);
-    EXPECT_NEAR((tracker.CurrentFrame()->Pose().matrix() - pose->matrix()).norm(), 0.0, 1e-12);
-    EXPECT_GT(pose->translation().norm(), 1e-6);
+    EXPECT_NEAR((tracker.CurrentFrame()->Pose().matrix() - T_cw.matrix()).norm(), 0.0, 1e-12);
+    EXPECT_GT(T_cw.translation().norm(), 1e-6);
     EXPECT_EQ(tracker.NumKeyFrames(), 2);
     EXPECT_GT(tracker.GetMap().MapPointCount(), 0u);
     EXPECT_EQ(static_cast<size_t>(tracker.CurrentFrame()->NumMapPoints()),

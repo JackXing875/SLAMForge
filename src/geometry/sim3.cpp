@@ -99,22 +99,6 @@ Sim3 MakeSim3(const Mat3& R, const Vec3& t, Scalar s) {
     return S;
 }
 
-Sim3 Sim3FromMatrix(const Mat4& M) {
-    Sim3 S;
-    // Extract scale as the norm of first column (since R is orthonormal)
-    S.s = M.block<3, 1>(0, 0).norm();
-    S.R = M.block<3, 3>(0, 0) / S.s;
-    S.t = M.block<3, 1>(0, 3);
-    return S;
-}
-
-SE3 Sim3ToSE3(const Sim3& S) {
-    SE3 T = SE3::Identity();
-    T.linear() = S.R;
-    T.translation() = S.t;
-    return T;
-}
-
 // ── Exponential / logarithm maps ───────────────────────────────────────────────
 
 Sim3 ExpSim3(const Eigen::Matrix<Scalar, 7, 1>& v) {

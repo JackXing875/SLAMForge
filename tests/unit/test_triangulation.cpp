@@ -28,8 +28,8 @@ protected:
 
         P1_ = cam.ProjectionMatrix(T_cw1_);
         P2_ = cam.ProjectionMatrix(T_cw2_);
-        C1_ = CameraCenter(T_cw1_);
-        C2_ = CameraCenter(T_cw2_);
+        C1_ = T_wc1.translation();
+        C2_ = T_wc2.translation();
 
         cam_ = cam;
     }

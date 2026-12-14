@@ -66,27 +66,14 @@ public:
         auto cfg = *cfg_opt;
 
         // ── Build camera model ──────────────────────────────────────────
-        slamforge::Camera::CameraParams cam_params{
-            cfg.camera.fx, cfg.camera.fy,    cfg.camera.cx,    cfg.camera.cy,
-            cfg.camera.k1, cfg.camera.k2,    cfg.camera.p1,    cfg.camera.p2,
-            cfg.camera.k3, cfg.camera.width, cfg.camera.height};
-        camera_ = slamforge::Camera::FromParams(cam_params);
+        camera_ = slamforge::Camera(cfg.camera);
 
         // ── Create tracker ──────────────────────────────────────────────
         tracker_ = std::make_unique<slamforge::tracking::Tracker>(camera_, cfg.tracking, cfg.orb);
 
         // ── Create local mapper ─────────────────────────────────────────
-        slamforge::features::OrbExtractor::Options mapper_opts;
-        mapper_opts.num_features = cfg.orb.num_features;
-        mapper_opts.scale_factor = static_cast<double>(cfg.orb.scale_factor);
-        mapper_opts.num_levels = cfg.orb.num_levels;
-        mapper_opts.ini_threshold = cfg.orb.ini_threshold;
-        mapper_opts.min_threshold = cfg.orb.min_threshold;
-        mapper_opts.patch_size = cfg.orb.patch_size;
-        mapper_extractor_ = std::make_unique<slamforge::features::OrbExtractor>(mapper_opts);
-
-        local_mapper_ = std::make_unique<slamforge::mapping::LocalMapper>(
-            tracker_->GetMap(), camera_, cfg.mapping, *mapper_extractor_);
+        local_mapper_ = std::make_unique<slamforge::mapping::LocalMapper>(tracker_->GetMap(),
+                                                                          camera_, cfg.mapping);
         tracker_->SetLocalMapper(local_mapper_.get());
 
         // ── Create loop closer (optional) ───────────────────────────────
@@ -364,7 +351,6 @@ private:
     // ── SLAMForge components ───────────────────────────────────────────────
     slamforge::Camera camera_;
     std::unique_ptr<slamforge::tracking::Tracker> tracker_;
-    std::unique_ptr<slamforge::features::OrbExtractor> mapper_extractor_;
     std::unique_ptr<slamforge::mapping::LocalMapper> local_mapper_;
     std::unique_ptr<slamforge::loop_closing::LoopClosing> loop_closing_;
 

@@ -666,27 +666,13 @@ static int RunSlam(const std::string& config_path, const std::string& input_path
     cv::setRNGSeed(0);
 
     // ── Build camera model ──────────────────────────────────────────────────
-    slamforge::Camera::CameraParams cam_params{cfg.camera.fx,    cfg.camera.fy,    cfg.camera.cx,
-                                               cfg.camera.cy,    cfg.camera.k1,    cfg.camera.k2,
-                                               cfg.camera.p1,    cfg.camera.p2,    cfg.camera.k3,
-                                               cfg.camera.width, cfg.camera.height};
-    slamforge::Camera camera = slamforge::Camera::FromParams(cam_params);
+    const slamforge::Camera camera(cfg.camera);
 
     // ── Create tracker ──────────────────────────────────────────────────────
     slamforge::tracking::Tracker tracker(camera, cfg.tracking, cfg.orb);
 
     // ── Create local mapper ─────────────────────────────────────────────────
-    slamforge::features::OrbExtractor::Options mapper_orb_opts;
-    mapper_orb_opts.num_features = cfg.orb.num_features;
-    mapper_orb_opts.scale_factor = static_cast<double>(cfg.orb.scale_factor);
-    mapper_orb_opts.num_levels = cfg.orb.num_levels;
-    mapper_orb_opts.ini_threshold = cfg.orb.ini_threshold;
-    mapper_orb_opts.min_threshold = cfg.orb.min_threshold;
-    mapper_orb_opts.patch_size = cfg.orb.patch_size;
-    slamforge::features::OrbExtractor mapper_extractor(mapper_orb_opts);
-
-    slamforge::mapping::LocalMapper local_mapper(tracker.GetMap(), camera, cfg.mapping,
-                                                 mapper_extractor);
+    slamforge::mapping::LocalMapper local_mapper(tracker.GetMap(), camera, cfg.mapping);
     tracker.SetLocalMapper(&local_mapper);
 
     // ── Create loop closer (optional) ──────────────────────────────────────

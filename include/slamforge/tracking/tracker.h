@@ -96,20 +96,15 @@ public:
     /// Set to nullptr to disable (single-threaded mode).
     void SetLocalMapper(mapping::LocalMapper* mapper) { local_mapper_ = mapper; }
 
-    /// @brief Get the local mapper, or nullptr if none set.
-    mapping::LocalMapper* GetLocalMapper() const { return local_mapper_; }
-
     /// @brief Set the loop-closure worker to receive newly created keyframes.
     /// The worker remains externally owned.
     void SetLoopClosing(loop_closing::LoopClosing* loop_closing) { loop_closing_ = loop_closing; }
-    loop_closing::LoopClosing* GetLoopClosing() const { return loop_closing_; }
 
 private:
     // ── Configuration ──────────────────────────────────────────────────────
 
     const Camera& camera_;
     TrackingConfig config_;
-    OrbConfig orb_config_;
 
     // ── Components ─────────────────────────────────────────────────────────
 
@@ -133,7 +128,6 @@ private:
 
     int num_tracked_points_ = 0;
     int frames_since_last_kf_ = 0;
-    bool is_new_keyframe_ = false;
     bool used_relative_motion_ = false;
 
     mapping::LocalMapper* local_mapper_ = nullptr;
@@ -171,9 +165,6 @@ private:
 
     /// @brief Update the constant-velocity motion model.
     void UpdateMotionModel();
-
-    /// @brief Clean map points that haven't been found recently.
-    void CleanMapPoints();
 
     /// @brief Register the observations represented by a newly added keyframe.
     void RegisterKeyFrameObservations(const std::shared_ptr<KeyFrame>& keyframe);

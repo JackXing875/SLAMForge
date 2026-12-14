@@ -73,16 +73,6 @@ public:
     void SetBad(bool flag);
     bool IsBad() const { return is_bad_; }
 
-    // ── MapPoint helpers ───────────────────────────────────────────────────
-
-    /// @brief Get shared_ptr to all MapPoints observed by this keyframe.
-    /// @param map  The Map to look up MapPoints from.
-    std::vector<std::shared_ptr<MapPoint>> GetMapPointMatches(class Map& map) const;
-
-    // ── Mutex ──────────────────────────────────────────────────────────────
-
-    static std::mutex& GlobalMutex() { return global_mutex_; }
-
 private:
     /// @brief Comparator for sorting connections by weight.
     static bool CompareByWeight(const std::pair<KeyFrame*, int>& a,

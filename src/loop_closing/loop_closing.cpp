@@ -366,7 +366,7 @@ bool LoopClosing::ApplyCorrections() {
             continue;
         }
 
-        corrector_.CorrectLoop(loop.current, loop.candidate, adjusted, loop.verification.matches,
+        corrector_.CorrectLoop(loop.current, loop.candidate, adjusted,
                                loop.verification.matched_mps_cur,
                                loop.verification.matched_mps_cand, map_);
 

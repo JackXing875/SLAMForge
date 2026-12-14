@@ -18,7 +18,7 @@ cv::Mat MakeSyntheticImage(int width, int height) {
 }
 
 void BM_OrbExtract_KITTI(benchmark::State& state) {
-    slamforge::features::OrbExtractor::Options opts;
+    slamforge::OrbConfig opts;
     opts.num_features = 1200;
     opts.scale_factor = 1.2;
     opts.num_levels = 8;
@@ -33,7 +33,7 @@ void BM_OrbExtract_KITTI(benchmark::State& state) {
     for (auto _ : state) {
         kps.clear();
         desc.release();
-        int n = extractor.ExtractUniform(img, kps, desc);
+        int n = extractor.Extract(img, kps, desc);
         benchmark::DoNotOptimize(n);
     }
     state.SetItemsProcessed(state.iterations());
@@ -41,7 +41,7 @@ void BM_OrbExtract_KITTI(benchmark::State& state) {
 BENCHMARK(BM_OrbExtract_KITTI)->Unit(benchmark::kMillisecond);
 
 void BM_OrbExtract_VGA(benchmark::State& state) {
-    slamforge::features::OrbExtractor::Options opts;
+    slamforge::OrbConfig opts;
     opts.num_features = 1000;
     opts.scale_factor = 1.2;
     opts.num_levels = 8;
@@ -54,7 +54,7 @@ void BM_OrbExtract_VGA(benchmark::State& state) {
     for (auto _ : state) {
         kps.clear();
         desc.release();
-        int n = extractor.ExtractUniform(img, kps, desc);
+        int n = extractor.Extract(img, kps, desc);
         benchmark::DoNotOptimize(n);
     }
     state.SetItemsProcessed(state.iterations());
@@ -62,7 +62,7 @@ void BM_OrbExtract_VGA(benchmark::State& state) {
 BENCHMARK(BM_OrbExtract_VGA)->Unit(benchmark::kMillisecond);
 
 void BM_OrbExtract_HD(benchmark::State& state) {
-    slamforge::features::OrbExtractor::Options opts;
+    slamforge::OrbConfig opts;
     opts.num_features = 2000;
     opts.scale_factor = 1.2;
     opts.num_levels = 8;
@@ -75,7 +75,7 @@ void BM_OrbExtract_HD(benchmark::State& state) {
     for (auto _ : state) {
         kps.clear();
         desc.release();
-        int n = extractor.ExtractUniform(img, kps, desc);
+        int n = extractor.Extract(img, kps, desc);
         benchmark::DoNotOptimize(n);
     }
     state.SetItemsProcessed(state.iterations());

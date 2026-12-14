@@ -41,7 +41,6 @@ TEST_F(FrameTest, Construction) {
     EXPECT_GT(frame.NumKeyPoints(), 0);
     EXPECT_FALSE(frame.Descriptors().empty());
     EXPECT_EQ(frame.Timestamp(), 0.0);
-    EXPECT_FALSE(frame.IsKeyFrame());
     // Descriptors should have one row per keypoint, 32 bytes each
     EXPECT_EQ(frame.Descriptors().rows, frame.NumKeyPoints());
     EXPECT_EQ(frame.Descriptors().cols, 32);
@@ -108,13 +107,6 @@ TEST_F(FrameTest, MapPointAssociations) {
         EXPECT_EQ(frame.MapPointIdAt(-1).id, 0);
         EXPECT_EQ(frame.MapPointIdAt(frame.NumKeyPoints() + 10).id, 0);
     }
-}
-
-TEST_F(FrameTest, KeyframeFlag) {
-    Frame frame(image_, 0.0, orb_, camera_);
-    EXPECT_FALSE(frame.IsKeyFrame());
-    frame.SetKeyFrame(true);
-    EXPECT_TRUE(frame.IsKeyFrame());
 }
 
 TEST_F(FrameTest, FeatureGridAccess) {

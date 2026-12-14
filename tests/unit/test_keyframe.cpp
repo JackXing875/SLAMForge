@@ -26,12 +26,11 @@ protected:
         cv::rectangle(image_, cv::Rect(100, 100, 50, 50), cv::Scalar(255), -1);
         cv::rectangle(image_, cv::Rect(300, 200, 50, 50), cv::Scalar(0), -1);
 
-        features::OrbExtractor::Options orb_opts;
+        OrbConfig orb_opts;
         orb_opts.num_features = 500;
         extractor_ = std::make_unique<features::OrbExtractor>(orb_opts);
 
-        Camera::CameraParams params{500, 500, 320, 240, 0, 0, 0, 0, 0, 640, 480};
-        camera_ = Camera::FromParams(params);
+        camera_ = Camera(500, 500, 320, 240, 640, 480);
 
         frame_ = std::make_shared<Frame>(image_, 0.0, *extractor_, camera_);
         frame_->SetPose(SE3::Identity());
@@ -46,14 +45,12 @@ protected:
 TEST_F(KeyFrameTest, ConstructionFromFrame) {
     KeyFrame kf(*frame_);
     EXPECT_EQ(kf.Id(), frame_->Id());
-    EXPECT_TRUE(kf.IsKeyFrame());
     EXPECT_FALSE(kf.IsBad());
     EXPECT_EQ(kf.NumKeyPoints(), frame_->NumKeyPoints());
 }
 
 TEST_F(KeyFrameTest, ConstructionDirect) {
     KeyFrame kf(image_, 1.0, *extractor_, camera_);
-    EXPECT_TRUE(kf.IsKeyFrame());
     EXPECT_GT(kf.NumKeyPoints(), 0);
 }
 

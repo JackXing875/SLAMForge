@@ -4,14 +4,12 @@
 
 #include "slamforge/loop_closing/detector.h"
 
-#include <opencv2/features2d.hpp>
-
 #include <algorithm>
 #include <set>
-#include <vector>
 
 #include "slamforge/core/keyframe.h"
 #include "slamforge/core/map.h"
+#include "slamforge/tracking/matcher.h"
 
 namespace slamforge::loop_closing {
 
@@ -39,19 +37,9 @@ double DescriptorSimilarity(const cv::Mat& query, const cv::Mat& train) {
     if (query.empty() || train.empty()) {
         return 0.0;
     }
-
-    cv::BFMatcher matcher(cv::NORM_HAMMING, false);
-    std::vector<std::vector<cv::DMatch>> knn_matches;
-    matcher.knnMatch(query, train, knn_matches, 2);
-
-    int good = 0;
-    for (const auto& knn : knn_matches) {
-        if (knn.size() == 1 ||
-            (knn.size() >= 2 && knn[0].distance < kLoweRatio * knn[1].distance)) {
-            ++good;
-        }
-    }
-    return static_cast<double>(good) / static_cast<double>(query.rows);
+    const auto matches =
+        tracking::FeatureMatcher::MatchByDescriptor(query, train, kLoweRatio, false);
+    return static_cast<double>(matches.size()) / static_cast<double>(query.rows);
 }
 
 bool SameCandidateRegion(FrameId lhs, FrameId rhs) {

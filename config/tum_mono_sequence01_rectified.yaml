@@ -53,10 +53,5 @@ loop_closing:
   min_consecutive_loops: 2
   min_frame_separation: 1500
 
-input_video: ""
-output_trajectory: "trajectory.txt"
 output_format: "tum"
 
-enable_viewer: true
-enable_logging: true
-log_level: 2

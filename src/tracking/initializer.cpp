@@ -20,9 +20,8 @@
 
 namespace slamforge::tracking {
 
-MonocularInitializer::MonocularInitializer(const Camera& camera, features::OrbExtractor& extractor,
-                                           const Options& opts)
-    : camera_(camera), extractor_(extractor), opts_(opts) {}
+MonocularInitializer::MonocularInitializer(const Camera& camera, const Options& opts)
+    : camera_(camera), opts_(opts) {}
 
 void MonocularInitializer::Reset() {
     reference_frame_.reset();
@@ -181,13 +180,7 @@ std::vector<std::pair<Mat3, Vec3>> MonocularInitializer::DecomposeH(const cv::Ma
     return candidates;
 }
 
-std::vector<std::pair<Mat3, Vec3>> MonocularInitializer::DecomposeE(
-    const cv::Mat& E, const cv::Mat& K, const std::vector<cv::Point2f>& pts1_norm,
-    const std::vector<cv::Point2f>& pts2_norm) const {
-    static_cast<void>(K);
-    static_cast<void>(pts1_norm);
-    static_cast<void>(pts2_norm);
-
+std::vector<std::pair<Mat3, Vec3>> MonocularInitializer::DecomposeE(const cv::Mat& E) const {
     std::vector<std::pair<Mat3, Vec3>> candidates;
 
     if (E.empty())
@@ -358,22 +351,6 @@ InitializationResult MonocularInitializer::Initialize(Frame& frame) {
     if (use_H) {
         candidates = DecomposeH(H, K);
     } else {
-        // Convert pixels to normalized coordinates for E decomposition
-        cv::Mat K_cv = K;
-        std::vector<cv::Point2f> pts1_norm, pts2_norm;
-        cv::Mat K_inv = K_cv.inv();
-        for (size_t i = 0; i < pts1.size(); ++i) {
-            cv::Mat p1 = (cv::Mat_<double>(3, 1) << pts1[i].x, pts1[i].y, 1.0);
-            cv::Mat n1 = K_inv * p1;
-            pts1_norm.emplace_back(static_cast<float>(n1.at<double>(0)),
-                                   static_cast<float>(n1.at<double>(1)));
-
-            cv::Mat p2 = (cv::Mat_<double>(3, 1) << pts2[i].x, pts2[i].y, 1.0);
-            cv::Mat n2 = K_inv * p2;
-            pts2_norm.emplace_back(static_cast<float>(n2.at<double>(0)),
-                                   static_cast<float>(n2.at<double>(1)));
-        }
-
         // Convert F_cv (OpenCV Mat) to Eigen Mat3 for Essential matrix
         Mat3 F_eigen;
         for (int r = 0; r < 3; ++r)
@@ -393,7 +370,7 @@ InitializationResult MonocularInitializer::Initialize(Frame& frame) {
             for (int c = 0; c < 3; ++c)
                 E_cv.at<double>(r, c) = E_eigen(r, c);
 
-        candidates = DecomposeE(E_cv, K_cv, pts1_norm, pts2_norm);
+        candidates = DecomposeE(E_cv);
     }
 
     if (candidates.empty()) {

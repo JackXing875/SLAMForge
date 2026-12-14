@@ -27,15 +27,14 @@ protected:
         MapPoint::ResetIdCounter();
 
         // Camera with known intrinsics
-        Camera::CameraParams params{500, 500, 320, 240, 0, 0, 0, 0, 0, 640, 480};
-        camera_ = Camera::FromParams(params);
+        camera_ = Camera(500, 500, 320, 240, 640, 480);
 
         // Create synthetic image
         image_ = cv::Mat(480, 640, CV_8UC1, cv::Scalar(128));
         cv::rectangle(image_, cv::Rect(100, 100, 80, 80), cv::Scalar(255), -1);
         cv::rectangle(image_, cv::Rect(350, 150, 80, 80), cv::Scalar(0), -1);
 
-        features::OrbExtractor::Options orb_opts;
+        OrbConfig orb_opts;
         orb_opts.num_features = 500;
         extractor_ = std::make_unique<features::OrbExtractor>(orb_opts);
     }

@@ -10,9 +10,6 @@
 // ── Version ──────────────────────────────────────────────────────────────────
 #include "slamforge/version.h"
 
-// ── Base ─────────────────────────────────────────────────────────────────────
-#include "slamforge/base/exception.h"
-
 // ── Core types ───────────────────────────────────────────────────────────────
 #include "slamforge/core/camera.h"
 #include "slamforge/core/config.h"
@@ -24,7 +21,6 @@
 #include "slamforge/core/types.h"
 
 // ── Geometry ─────────────────────────────────────────────────────────────────
-#include "slamforge/geometry/epipolar.h"
 #include "slamforge/geometry/pnp.h"
 #include "slamforge/geometry/se3.h"
 #include "slamforge/geometry/sim3.h"

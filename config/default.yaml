@@ -23,8 +23,8 @@ orb:
   num_features: 1200
   scale_factor: 1.2
   num_levels: 8
-  ini_threshold: 20
-  min_threshold: 7
+  ini_threshold: 20  # keypoints closer than this (px) to the border are dropped
+  min_threshold: 7   # FAST corner threshold
   patch_size: 31
 
 # ── Tracking thread ───────────────────────────────────────────────────────────
@@ -62,11 +62,4 @@ loop_closing:
   min_consecutive_loops: 3
 
 # ── I/O ───────────────────────────────────────────────────────────────────────
-input_video: ""
-output_trajectory: "trajectory.txt"
 output_format: "tum"  # tum | kitti | euroc
-
-# ── Performance / Logging ─────────────────────────────────────────────────────
-enable_viewer: true
-enable_logging: true
-log_level: 2  # 0=trace, 1=debug, 2=info, 3=warn, 4=error

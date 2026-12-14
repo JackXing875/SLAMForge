@@ -133,10 +133,9 @@ Mat34 Camera::ProjectionMatrix(const SE3& T_cw) const {
     return K_ * P;
 }
 
-Camera Camera::FromParams(const CameraParams& p) {
-    Camera cam(p.fx, p.fy, p.cx, p.cy, p.width, p.height);
-    cam.SetDistortion(p.k1, p.k2, p.p1, p.p2, p.k3);
-    return cam;
+Camera::Camera(const CameraConfig& config)
+    : Camera(config.fx, config.fy, config.cx, config.cy, config.width, config.height) {
+    SetDistortion(config.k1, config.k2, config.p1, config.p2, config.k3);
 }
 
 }  // namespace slamforge
