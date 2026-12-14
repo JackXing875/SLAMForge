@@ -21,7 +21,7 @@ FILE_PATTERNS          = *.h *.hpp
 RECURSIVE              = YES
 
 EXCLUDE                = include/slamforge/version.h.in
-EXCLUDE_PATTERNS       = */test/* */bench/* */legacy/*
+EXCLUDE_PATTERNS       = */test/* */bench/*
 
 EXAMPLE_PATH           =
 EXAMPLE_PATTERNS       =
