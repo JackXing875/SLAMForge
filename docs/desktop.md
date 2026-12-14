@@ -30,7 +30,7 @@ Ubuntu 24.04:
 
 ```bash
 sudo apt-get install -y build-essential cmake qt6-base-dev \
-    libceres-dev libopencv-dev libeigen3-dev libspdlog-dev libyaml-cpp-dev
+    libceres-dev libopencv-dev libeigen3-dev libyaml-cpp-dev
 ```
 
 Qt 6.2 or newer is required. The desktop option is disabled by default, so library and CLI builds do
@@ -83,6 +83,5 @@ Dense inference is entirely local and adds an offline second phase after trackin
 bundled in the downloadable package, so end users do not need Python, an internet connection, or a
 separate model download.
 
-This package enables Ceres local bundle adjustment and the deterministic built-in geometric loop
-closing fallback. It omits the optional g2o/FBOW acceleration backends to keep the Windows and Linux
-beta packages reproducible while cross-platform backend packaging is completed.
+This package uses Ceres local bundle adjustment and SLAMForge's deterministic geometric loop
+closing.

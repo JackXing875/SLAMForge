@@ -1,262 +1,178 @@
 # SLAMForge Architecture
 
-> Monocular Visual SLAM and Dense Reconstruction
+SLAMForge is a feature-based monocular SLAM system in the style of ORB-SLAM, followed by an
+optional offline dense reconstruction stage. This document describes how the pipeline is put
+together today; [ROADMAP.md](../ROADMAP.md) describes where it is going.
 
-## Overview
-
-SLAMForge is a feature-based monocular SLAM and offline dense-reconstruction system inspired by
-ORB-SLAM3. It estimates 6-DoF camera poses and geometric landmarks in real time, then uses the
-settled poses and landmarks to reconstruct a colored surface map locally.
-
-## System Architecture
+## Pipeline
 
 ```
-┌──────────────────────────────────────────────────────────────────┐
-│                        INPUT: Monocular Video                    │
-└────────────────────────────┬─────────────────────────────────────┘
-                             │
-                  ┌──────────▼──────────┐
-                  │   TRACKING THREAD    │
-                  │   (Real-time, ~30ms) │
-                  │                      │
-                  │ ┌──────────────────┐ │
-                  │ │  ORB Extractor   │ │
-                  │ └────────┬─────────┘ │
-                  │          │           │
-                  │ ┌────────▼─────────┐ │
-                  │ │  Init / Reloc    │ │
-                  │ └────────┬─────────┘ │
-                  │          │           │
-                  │ ┌────────▼─────────┐ │
-                  │ │  Pose Estimation │ │
-                  │ └────────┬─────────┘ │
-                  │          │           │
-                  │ ┌────────▼─────────┐ │
-                  │ │  Keyframe Dec.   │ │
-                  │ └──────────────────┘ │
-                  └──────────┬───────────┘
-                             │ new KeyFrame
-                  ┌──────────▼───────────┐
-                  │  LOCAL MAPPING THREAD │
-                  │  (~100-300ms per KF)  │
-                  │                       │
-                  │ ┌───────────────────┐ │
-                  │ │ Map Point Creation │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Local BA (Ceres)  │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Point/KF Culling  │ │
-                  │ └───────────────────┘ │
-                  └──────────┬────────────┘
-                             │
-                  ┌──────────▼───────────┐
-                  │  LOOP CLOSING THREAD  │
-                  │  (asynchronous)       │
-                  │                       │
-                  │ ┌───────────────────┐ │
-                  │ │ DBoW2 Detection   │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Geometry Verify   │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Pose Graph (g2o)  │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Global BA         │ │
-                  │ └───────────────────┘ │
-                  └──────────┬────────────┘
-                             │ settled poses + sparse depth anchors
-                  ┌──────────▼────────────┐
-                  │ DENSE RECONSTRUCTION  │
-                  │ (offline, after SLAM) │
-                  │                       │
-                  │ ┌───────────────────┐ │
-                  │ │ Learned Depth    │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Scale Calibration │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Multi-view Filter │ │
-                  │ └────────┬──────────┘ │
-                  │          │            │
-                  │ ┌────────▼──────────┐ │
-                  │ │ Colored Fusion   │ │
-                  │ └───────────────────┘ │
-                  └───────────────────────┘
+                     System::TrackMonocular(image, timestamp)
+                                   │
+┌──────────────────────────────────▼───────────────────────────────────┐
+│ TRACKING (caller's thread)                                           │
+│   ORB extraction → two-view initialization (first frames only)       │
+│   → motion model / optical flow / reference keyframe / relocalization│
+│   → local map tracking → keyframe decision                           │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │ new keyframe
+┌──────────────────────────────────▼───────────────────────────────────┐
+│ LOCAL MAPPING (worker thread)                                        │
+│   covisibility update → triangulation with covisible keyframes       │
+│   → map point culling → local bundle adjustment (Ceres)              │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │ keyframe
+┌──────────────────────────────────▼───────────────────────────────────┐
+│ LOOP CLOSING (worker thread online; one pass at shutdown offline)    │
+│   candidate search → geometric verification (F, Sim(3), PnP)         │
+│   → correction distributed along the trajectory                      │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │ final poses + sparse landmarks
+┌──────────────────────────────────▼───────────────────────────────────┐
+│ DENSE RECONSTRUCTION (optional, offline, after SLAM)                 │
+│   learned depth → per-keyframe scale calibration                     │
+│   → multi-view consistency → colored voxel fusion                    │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-## Data Structures
+## The System class
 
-### Atlas (Map)
-The central data store shared across all threads. Contains:
-- **KeyFrames**: all keyframes with their poses, features, and connections
-- **MapPoints**: all 3D points with their world positions and observations
-- **Covisibility Graph**: weighted graph connecting keyframes that share map points
-- **Spanning Tree**: minimal connected subgraph for efficient pose propagation
+`slamforge::System` (`include/slamforge/system.h`) owns the camera model, the tracker, the local
+mapper and, when `loop_closing.enabled` is set, the loop-closing worker. Every front end (CLI,
+Python, ROS 2 node, desktop app via the CLI) drives the pipeline through it:
 
-### KeyFrame
-```
-KeyFrame
-├── FrameId (unique identifier)
-├── SE3 pose (world-to-camera transform)
-├── std::vector<Feature> (ORB keypoints + descriptors)
-├── std::vector<MapPointId> (observed 3D points)
-├── std::set<FrameId> (covisibility neighbors)
-└── FrameId (spanning tree parent)
+```cpp
+slamforge::System slam(config, slamforge::ProcessingMode::kOffline);
+slam.TrackMonocular(image, timestamp);  // once per frame
+slam.Shutdown();                        // drain workers, apply loop corrections
+auto trajectory = slam.Trajectory();    // loop-corrected poses of every tracked frame
 ```
 
-### MapPoint
-```
-MapPoint
-├── MapPointId (unique identifier)
-├── Vec3 (world position)
-├── Vec3 (mean viewing direction)
-├── std::map<FrameId, int> (observations: keyframe → feature index)
-├── int (observation count)
-└── double (max descriptor distance)
-```
+`ProcessingMode` decides how the workers are scheduled:
 
-## Data Flow
+| Mode       | Local mapping                                    | Loop closing                       |
+| ---------- | ------------------------------------------------ | ---------------------------------- |
+| `kOffline` | Tracking waits for it at every new keyframe      | Runs once on the final map         |
+| `kOnline`  | Runs concurrently with tracking                  | Runs concurrently with tracking    |
 
-```
-Camera Frame
-    │
-    ▼
-Tracker::Track(image, timestamp)
-    │
-    ├── Extract ORB features (multi-scale pyramid + quadtree distribution)
-    │
-    ├── [NOT_INITIALIZED]
-    │   └── MonocularInitializer: parallel H/E computation → model selection → initial map
-    │
-    ├── [OK] TrackWithMotionModel()
-    │   ├── Predict pose from constant-velocity model
-    │   ├── Project last frame's map points → find matches
-    │   └── PnP RANSAC + nonlinear refinement → Tcw
-    │
-    ├── [OK] TrackLocalMap()
-    │   ├── Collect covisible keyframes' map points
-    │   ├── Project into current frame → expand 3D-2D matches
-    │   └── Motion-only BA → refined Tcw
-    │
-    ├── NeedNewKeyFrame()?
-    │   ├── YES: promote Frame → KeyFrame → Insert to LocalMapper queue
-    │   └── NO:  continue
-    │
-    └── [LOST] Relocalization()
-        └── BoW matching against all keyframes → PnP → if inliers > threshold: OK
-            │
-            ▼ (KeyFrame inserted)
-LocalMapper::Run() loop
-    │
-    ├── ProcessNewKeyFrame()
-    │   └── Update covisibility graph + spanning tree
-    │
-    ├── CreateNewMapPoints()
-    │   └── Triangulate with top-N covisible keyframes (parallax + reprojection check)
-    │
-    ├── CullMapPoints()
-    │   └── Remove points with < 25% found ratio in first 3 keyframes
-    │
-    ├── LocalBundleAdjustment()
-    │   └── Ceres: optimize current KF + covisible KFs + their map points (Huber loss)
-    │
-    └── CullKeyFrames()
-        └── Remove KFs where > 90% of map points are seen by ≥ 3 other KFs
-            │
-            ▼ (Every keyframe also goes to LoopClosing)
-LoopClosing::Run() loop
-    │
-    ├── DetectLoop()
-    │   └── Query BoW database → exclude recent KFs → consecutive detection check
-    │
-    ├── VerifyLoop()
-    │   └── BoW-accelerated matching → Sim(3) RANSAC → bidirectional check
-    │
-    ├── CorrectLoop()
-    │   └── Sim(3) propagation → map point fusion → covisibility update
-    │
-    ├── OptimizePoseGraph()
-    │   └── g2o: loop edges + spanning tree edges + covisibility edges → optimize
-    │
-    └── GlobalBundleAdjustment()  [triggered periodically]
-        └── Ceres: all keyframes + all map points (separate thread, can be interrupted)
-            │
-            ▼ (after tracking and background optimization have stopped)
-DenseMapper::Reconstruct()
-    │
-    ├── SelectKeyFrames()
-    │   └── Uniformly sample valid keyframes across the completed route
-    │
-    ├── InferDepth()
-    │   └── Run the bundled Depth Anything V2 Small model through ONNX Runtime
-    │
-    ├── CalibrateDepth()
-    │   └── Robustly fit direct/inverse model depth to SLAM landmarks per keyframe
-    │
-    ├── CheckMultiViewConsistency()
-    │   └── Reject depth unsupported by adjacent calibrated views
-    │
-    └── FuseVoxels()
-        └── Accumulate position, color, and confidence into a deterministic surface cloud
-```
+Offline mode also makes OpenCV single-threaded and seeds its random number generator. Together
+with the keyframe synchronization this makes runs reproducible: the same input yields
+byte-identical trajectories and maps. The CLI and the Python examples use offline mode; the
+ROS 2 node uses online mode.
 
-## Thread Safety
+In both modes loop corrections are applied by `Shutdown()`, after tracking and mapping have
+stopped, so that no worker moves coordinates underneath the live motion model. `Trajectory()`
+applies each correction to every buffered pose, not only to the keyframes that remain in the map.
 
-The Map (Atlas) uses `std::shared_mutex` for read-write locking:
-- **Tracking**: holds a **shared lock** during frame processing (read-mostly)
-- **Local Mapping**: holds a **unique lock** when adding map points or keyframes
-- **Loop Closing**: holds a **unique lock** during map corrections (pose graph + global BA)
+## Tracking
 
-Keyframes and map points use individual `std::mutex` for fine-grained locking on specific elements (e.g., MapPoint position updates).
+`tracking::Tracker::Track()` runs on the caller's thread and is a small state machine:
 
-**Lock ordering** (to prevent deadlocks):
-1. Map mutex (always first)
-2. KeyFrame::GlobalMutex
-3. Individual KeyFrame/MapPoint mutexes
+- **Initialization.** `MonocularInitializer` estimates a homography and a fundamental matrix
+  between a reference frame and the current frame in parallel, scores both by inlier support,
+  recovers the relative pose from the better model, triangulates an initial map and creates the
+  first two keyframes.
+- **Frame-to-frame tracking.** In order, until one succeeds: projection of the last frame's map
+  points with a constant-velocity motion model, pyramidal optical flow, descriptor matching
+  against the reference keyframe, relocalization against the most recent keyframes, and a
+  relative-motion fallback. The map-based strategies estimate the pose with PnP RANSAC and
+  nonlinear refinement; the fallback recovers it from an essential matrix between consecutive
+  frames.
+- **Local map tracking.** Map points are projected into the current frame to add 3D-2D matches
+  and refine the pose.
+- **Keyframe decision.** A new keyframe is inserted when tracking weakens or enough frames have
+  passed (`tracking.min_frames_between_kf`, `tracking.max_frames_between_kf`). It is handed to
+  local mapping and, when enabled, to loop closing.
 
-## Configuration
+## Local mapping
 
-All runtime parameters are loaded from YAML files at startup. See `config/` directory
-for dataset-specific presets (KITTI, EuRoC, TUM).
+`mapping::LocalMapper` processes one keyframe at a time on its own thread:
+
+1. **Covisibility update**: connect the keyframe to keyframes that observe the same map points.
+2. **Triangulation**: match against the best covisible keyframes and triangulate new points,
+   checking parallax, positive depth and reprojection error.
+3. **Map point culling**: remove recently created points that are rarely re-observed.
+4. **Local bundle adjustment**: optimize the keyframe, its covisible neighborhood
+   (`mapping.sliding_window_size`) and their points with Ceres and a Huber loss.
+
+## Loop closing
+
+`loop_closing::LoopClosing` consumes keyframes on its own queue:
+
+- **Detection** (`LoopDetector`): scores the current keyframe against older, non-covisible
+  keyframes by the fraction of matching ORB descriptors (`loop_closing.min_match_ratio`), at
+  least `loop_closing.min_frame_separation` frames apart, and requires
+  `loop_closing.min_consecutive_loops` consistent detections.
+- **Verification** (`LoopVerifier`): fundamental-matrix RANSAC on the matches, Sim(3) RANSAC on
+  the corresponding map points, and PnP refinement of the loop pose.
+- **Correction** (`LoopCorrector`): the closure is distributed along the trajectory. The old
+  region stays fixed, the current region receives the full Sim(3) correction, and keyframes in
+  between receive a smoothly interpolated fraction of it.
+
+There is no bag-of-words index and no pose-graph optimization yet; both are on the roadmap.
+
+## Dense reconstruction
+
+`mapping::DenseMapper` runs after SLAM has finished, only when the build has ONNX Runtime
+(`SLAMFORGE_ENABLE_DENSE`) and a dense output was requested:
+
+1. **Keyframe selection**: sample up to `dense_mapping.max_keyframes` keyframes along the route.
+2. **Depth inference**: run Depth Anything V2 Small on each selected keyframe.
+3. **Calibration**: fit an inverse-depth or direct-depth model to the SLAM landmarks visible in
+   that keyframe and reject keyframes whose fit is poor.
+4. **Consistency**: discard depths that disagree with adjacent calibrated views.
+5. **Fusion**: accumulate position, color and confidence into voxels and export a colored PLY.
+
+## Map and data structures
+
+- **`Map`** owns all keyframes and map points.
+- **`KeyFrame`** stores a world-to-camera pose `Tcw`, undistorted keypoints, ORB descriptors,
+  the map point observed by each keypoint, weighted covisibility edges and a spanning-tree
+  parent.
+- **`MapPoint`** stores a world position, a representative descriptor and the keyframes that
+  observe it.
+
+Identifiers (`FrameId`, `MapPointId`) come from process-wide counters, so several `System`
+instances can coexist in one process.
+
+## Concurrency
+
+The map uses two locks:
+
+- a `std::shared_mutex` that protects the keyframe and map-point collections, taken internally
+  by `Map` accessors;
+- a recursive graph lock (`Map::AcquireGraphLock()`) that tracking, local mapping and loop
+  closing hold around operations that read or modify poses, observations and graph edges as one
+  transaction.
+
+Keyframe fields are guarded by a mutex shared by all keyframes, and each map point guards its
+position with its own mutex. Workers take the graph lock first; the collection lock and the
+object mutexes are taken inside it.
+
+## Source layout
+
+| Directory                       | Contents                                             |
+| ------------------------------- | ---------------------------------------------------- |
+| `include/slamforge/system.h`    | `System`, the pipeline entry point                   |
+| `core/`                         | Types, camera, frame, keyframe, map point, map, YAML configuration |
+| `features/`                     | ORB extraction                                       |
+| `geometry/`                     | SE(3)/Sim(3) helpers, PnP, triangulation, Sim(3) RANSAC |
+| `tracking/`                     | Tracker, two-view initializer, feature matching      |
+| `mapping/`                      | Local mapper, dense mapper                           |
+| `loop_closing/`                 | Detection, verification, correction, worker          |
+| `optimization/`                 | Bundle adjustment with Ceres                         |
+| `io/`                           | Trajectory writer, PLY map export, video input       |
 
 ## Dependencies
 
-| Library | Role |
-|---------|------|
-| Eigen3 | Linear algebra (vectors, matrices) |
-| Sophus | SE(3) Lie group operations |
-| OpenCV 4.x | Image I/O, ORB features, basic geometry |
-| ONNX Runtime | CPU inference for the bundled dense-depth model |
-| Depth Anything V2 Small | Per-keyframe relative-depth prediction |
-| Ceres Solver | Local & global bundle adjustment |
-| g2o | Pose graph optimization |
-| FBOW / DBoW2 | Visual bag-of-words for loop detection |
-| spdlog | Structured logging |
-| yaml-cpp | Configuration file parsing |
-| CLI11 | Command-line interface |
-
-## Performance Targets
-
-| Component | Target |
-|-----------|--------|
-| Feature extraction | < 10ms (1200 ORB) |
-| Tracking (per frame) | < 30ms total |
-| Local BA (20 KFs) | < 300ms |
-| Loop detection | < 50ms per query |
-| Pose graph optimization | < 500ms |
-
-Dense reconstruction is deliberately outside the real-time tracking path. Its run time depends on
-the selected keyframe count, CPU, and output resolution; the desktop UI reports it as a separate
-post-processing stage.
+| Library                         | Role                                         | Required |
+| ------------------------------- | -------------------------------------------- | -------- |
+| OpenCV 4                        | Image I/O, ORB, optical flow, PnP, RANSAC     | Yes      |
+| Eigen 3.3+                      | Linear algebra, SE(3)/Sim(3)                 | Yes      |
+| Ceres Solver                    | Local bundle adjustment                      | Yes      |
+| yaml-cpp                        | Configuration files                          | Yes      |
+| CLI11                           | Command-line parsing (fetched by CMake)      | CLI only |
+| pybind11                        | Python bindings (fetched by CMake)           | Python only |
+| ONNX Runtime + Depth Anything V2 Small | Dense depth inference                 | Dense stage only |
+| Qt 6                            | Desktop application                          | Desktop only |
+| ROS 2                           | ROS node                                     | ROS only |

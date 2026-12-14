@@ -1,75 +1,86 @@
 # Contributing to SLAMForge
 
-Thanks for your interest in contributing! SLAMForge is a monocular visual SLAM and dense
-reconstruction system, and we welcome improvements.
+Thanks for your interest in SLAMForge. Bug reports, benchmark results, documentation fixes and
+code are all welcome. [ROADMAP.md](ROADMAP.md) lists the work that matters most right now; if
+you plan a larger change, open an issue first so the approach can be agreed on before you
+invest time in it.
 
-## Development Setup
+## Development setup
 
 ```bash
-git clone https://github.com/JackXing875/SLAMForge.git
-cd SLAMForge
+sudo apt-get install -y build-essential cmake ninja-build \
+    libopencv-dev libeigen3-dev libceres-dev libyaml-cpp-dev python3-dev python3-numpy
 
-# Build with tests
-cmake -B build -DSLAMFORGE_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j$(nproc)
-
-# Run tests
-cd build && ctest --output-on-failure
+git clone https://github.com/JackXing875/SLAMForge.git && cd SLAMForge
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DSLAMFORGE_BUILD_TESTS=ON -DSLAMFORGE_BUILD_PYBIND=ON \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-## Code Style
+Optional components have their own switches: `-DSLAMFORGE_BUILD_ROS2=ON` (source your ROS 2
+installation first), `-DSLAMFORGE_BUILD_DESKTOP=ON` (Qt 6, see [docs/desktop.md](docs/desktop.md))
+and `-DSLAMFORGE_BUILD_BENCHMARKS=ON`.
 
-- **C++20** standard
-- **clang-format** with `.clang-format` config at root
-- **clang-tidy** for static analysis
-- All public APIs must have `/// @brief` Doxygen comments
-- Use `PascalCase` for classes, `snake_case` for functions/variables
-- Namespaces: `slamforge::{subsystem}`
+## Before you open a pull request
 
-## Commit Guidelines
+1. **Tests pass**: `ctest --test-dir build --output-on-failure`.
+2. **New behavior is tested**: C++ tests live in `tests/unit/` (GoogleTest, one executable per
+   file), binding tests in `tests/python/`.
+3. **Formatting is clean**: CI uses clang-format 14 with the repository's `.clang-format`:
+   ```bash
+   find include src apps tests pybind -name '*.h' -o -name '*.cpp' | xargs clang-format -i
+   ```
+4. **clang-tidy is clean** on the files you touched:
+   `clang-tidy -p build --warnings-as-errors='*' <files>`.
+5. **Algorithm changes report their effect.** The offline pipeline is deterministic, so a pure
+   refactoring must leave outputs byte-identical. Run the CLI on the same sequence before and
+   after your change and compare:
+   ```bash
+   ./build/apps/slamforge_cli run --config <cfg> --input <images> \
+       --output after.txt --map-output after.ply
+   cmp before.txt after.txt && cmp before.ply after.ply
+   ```
+   If outputs change on purpose, include ATE and RPE before and after
+   (`tools/evaluate_ate.py`, `tools/evaluate_rpe.py`) for at least one sequence with ground
+   truth in the pull request description.
 
-Use conventional commits:
-- `feat(tracking): add motion-only BA with Ceres`
-- `fix(mapping): handle empty covisibility graph`
-- `docs: update architecture diagram`
-- `test: add map point culling tests`
+## Code style
 
-## Pull Request Process
+- C++20. Prefer the standard library and Eigen over hand-written utilities.
+- Types and functions use `PascalCase`, variables `snake_case`, data members a trailing
+  underscore (`config_`), constants `kPascalCase`.
+- Namespaces follow the directory: `slamforge::tracking`, `slamforge::mapping`, ...
+- Public headers document their classes and functions with `///` Doxygen comments.
+- Keep comments for intent and non-obvious reasoning; the code shows what happens.
+- Do not add a dependency without discussing it in an issue first.
 
-1. Create a feature branch: `feature/description`
-2. Write or update tests for your changes
-3. Ensure `clang-format` and `clang-tidy` pass
-4. Run `ctest` — all tests must pass
-5. Open a PR against `main` with a description of changes
-6. CI will automatically build, test, and lint
+## Commits and pull requests
 
-## Testing
+- Branch from `main`; one topic per pull request.
+- Use [Conventional Commits](https://www.conventionalcommits.org/): `feat(tracking): ...`,
+  `fix(mapping): ...`, `perf: ...`, `refactor: ...`, `docs: ...`, `test: ...`, `build: ...`.
+- Describe what changed, why, and how you verified it. CI builds and tests on Ubuntu 22.04 and
+  24.04 with GCC and Clang, builds the ROS 2 node, checks formatting and runs clang-tidy.
+- Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for user-visible
+  changes.
 
-- Unit tests in `tests/unit/` use GoogleTest
-- Each test file compiles as a separate executable
-- Run with: `cd build && ctest --output-on-failure`
-
-## Documentation
-
-- API docs: `/// @brief` comments on all public classes/methods
-- Build docs: `doxygen Doxyfile` → opens in `docs/html/`
-- Architecture docs in `docs/architecture.md`
-
-## Project Structure
+## Project layout
 
 ```
-include/slamforge/   — Public headers (one per module)
-src/               — Implementation files
-apps/              — CLI and ROS2 applications
-tests/unit/        — Unit tests
-tests/bench/       — Micro-benchmarks
-tools/             — Python evaluation utilities
-pybind/            — Python bindings
-config/            — YAML configuration files
-docker/            — Docker configuration
-docs/              — Documentation
+include/slamforge/   Public headers, one directory per pipeline stage
+src/                 Implementation, mirroring include/
+apps/                CLI, ROS 2 node, Qt desktop application
+pybind/              Python bindings and packaging
+tests/unit/          GoogleTest unit tests
+tests/python/        Python tests
+tests/bench/         Google Benchmark micro-benchmarks
+tools/               Trajectory evaluation and benchmarking scripts
+config/              YAML presets
+docs/                Documentation
 ```
 
-## Questions?
+## Questions
 
-Open an issue or discussion on GitHub.
+Open an issue or a discussion on GitHub.

@@ -92,9 +92,8 @@ void LoopCorrector::CorrectLoop(std::shared_ptr<KeyFrame> current_kf,
     const LoopCorrection correction{matched_kf->Id(), current_kf->Id(), S_cw_correct,
                                     static_cast<int>(matched_mps_cur.size())};
 
-    // Distribute the closure over the complete temporal path.  This is the
-    // built-in fallback for releases that do not ship g2o: the old region is
-    // fixed, the current region receives the full Sim(3), and intermediate
+    // Distribute the closure over the complete temporal path: the old region
+    // is fixed, the current region receives the full Sim(3), and intermediate
     // keyframes receive a smooth fraction of the correction.
     const auto all_kfs = map.GetAllKeyFrames();
     for (const auto& kf : all_kfs) {

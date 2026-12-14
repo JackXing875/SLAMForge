@@ -1,210 +1,221 @@
-# SLAMForge — 单目视觉 SLAM 与稠密重建
+# SLAMForge
 
-
+[![Build & Test](https://github.com/JackXing875/SLAMForge/actions/workflows/build.yml/badge.svg)](https://github.com/JackXing875/SLAMForge/actions/workflows/build.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue?logo=c%2B%2B)](https://isocpp.org/)
-[![Docker](https://img.shields.io/badge/Docker-latest-2496ED?logo=docker)](https://github.com/JackXing875/SLAMForge/pkgs/container/slamforge)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python)](pybind/README.md)
 
 [English Version](README.md)
 
-**SLAMForge** 是一个使用 C++20 编写的**单目视觉 SLAM 与稠密重建**系统。它先通过
-几何 SLAM 估计 6-DoF 相机运动，再将本地推理的深度融合为彩色连续表面；跟踪与建图
-架构参考 **ORB-SLAM3**。
+**轻量、可复现的单目 SLAM 工具包：从一段视频得到相机轨迹和彩色点云。**
 
----
+SLAMForge 是一个用 C++20 编写的紧凑型特征点单目视觉 SLAM 系统，架构参考 ORB-SLAM。
+一个 `System` 类即可驱动完整流程（跟踪、基于 Ceres 光束法平差的局部建图、回环闭合），
+同一套流程可以通过 C++、Python、命令行、ROS 2 节点和桌面应用调用。可选的离线稠密阶段
+会在估计出的位姿上融合学习式单目深度，生成稠密彩色点云。
+
+> **项目状态：Beta。** SLAMForge 在已标定、纹理丰富、运动平稳的视频上效果最好。它的精度
+> 还没有在公开数据集上系统评测，单目尺度漂移仍然明显，回环校正目前在运行结束后才应用，
+> 而不是实时生效。[路线图](ROADMAP.md) 列出了现存的不足以及解决顺序。
+
+## 为什么选择 SLAMForge
+
+- **容易构建。** 只依赖系统包：OpenCV、Eigen、Ceres 和 yaml-cpp。不需要下载词袋文件，
+  不依赖可视化框架，也没有魔改的第三方分支。
+- **小而易读。** 核心库约 9000 行现代 C++，按流水线阶段组织，并有单元测试覆盖。
+- **可复现。** 离线模式下，对同一输入重复运行会得到逐字节一致的轨迹和地图，回归问题一目了然，
+  实验也能稳定复现。
+- **Python 是一等接口。** `pip install ./pybind` 之后，输入 NumPy 图像，直接拿到 NumPy
+  格式的位姿和点云。
+- **从视频到彩色点云。** 稀疏路标点提供几何结构，可选的稠密阶段（通过 ONNX Runtime 运行
+  Depth Anything V2 Small，并用 SLAM 路标点校准尺度）补全表面，全部在本地运行。
+
+**适合谁：** 需要从普通视频中获得相机位姿和点云的开发者，以及希望拥有一套能读懂、能跑通、
+能修改的 SLAM 流程的学生和研究者。
+
+**暂不追求：** 双目、RGB-D 或惯性输入，绝对尺度，以及在基准精度上与 ORB-SLAM3 竞争。
+详见[路线图](ROADMAP.md)。
 
 ## 快速开始
 
 ### 桌面 Beta——无需开发环境
 
 从 [GitHub Releases](https://github.com/JackXing875/SLAMForge/releases/tag/v3.2.0-beta.2)
-下载 `SLAMForge Desktop 3.2.0-beta.2`：
+下载 `SLAMForge Desktop 3.2.0-beta.2`（Windows x64 ZIP 或 Linux x86_64 AppImage）。
+将视频拖入窗口，选择与该相机匹配的标定 YAML，指定结果目录并开始建图。所有处理都在本地
+完成；软件会显示稠密彩色表面和相机轨迹，并导出 `map.ply`、`sparse_map.ply`、
+`trajectory.txt` 和 `run.log`。详见 [docs/desktop.md](docs/desktop.md)。
 
-- **Windows x64：**解压 ZIP，然后双击 `SLAMForge Desktop.exe`。
-- **Linux x86_64：**给 AppImage 添加执行权限后直接启动。
-
-将视频拖入窗口，选择与该相机匹配的标定 YAML，指定结果目录并开始建图。所有处理都在
-本地完成；软件会显示最终稠密彩色表面和相机轨迹，并导出 `map.ply`、
-`sparse_map.ply`、`trajectory.txt` 和 `run.log`。
-
-> 单目 SLAM 无法确定绝对尺度，并且依赖准确的相机内参。桌面应用不会从任意视频中
+> 单目 SLAM 无法确定绝对尺度，并且依赖准确的相机内参。桌面应用和命令行都不会从任意视频中
 > 自动推断标定参数。
 
-### 开发者和容器用法
+### 从源码构建（Ubuntu 22.04 / 24.04）
 
 ```bash
-# Docker 构建（无需安装任何依赖）
+sudo apt-get install -y build-essential cmake \
+    libopencv-dev libeigen3-dev libceres-dev libyaml-cpp-dev
+
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+
+./build/apps/slamforge_cli run --config config/euroc.yaml \
+    --input /path/to/images --output trajectory.txt --map-output sparse_map.ply
+```
+
+### Docker
+
+```bash
 docker build -t slamforge -f docker/Dockerfile .
-docker run --rm -v /path/to/images:/images -v $PWD/output:/output \
-    slamforge run --config /opt/slamforge/config/kitti.yaml --input /images --output /output/traj.txt
-
-# 本地构建 (Ubuntu 22.04)
-sudo apt-get install -y libopencv-dev libeigen3-dev libspdlog-dev libyaml-cpp-dev
-cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(nproc)
-./build/apps/slamforge_cli run --config config/kitti.yaml --input /path/to/images
-
-# 评估结果
-python3 tools/evaluate_ate.py output/traj.txt groundtruth.txt --plot
+docker run --rm -v "$PWD/data:/data" slamforge run \
+    --config /usr/local/share/slamforge/config/kitti.yaml \
+    --input /data/images --output /data/trajectory.txt
 ```
 
-## 系统架构
+### Python
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                   输入：单目视频流                        │
-└──────────────────────┬──────────────────────────────────┘
-                       │
-         ┌─────────────▼─────────────┐
-         │   TRACKING 前端（实时）     │
-         │   • ORB 特征提取            │
-         │   • 帧间运动估计            │
-         │   • 局部地图跟踪            │
-         │   • 关键帧决策              │
-         └─────────────┬─────────────┘
-                       │ 新关键帧
-         ┌─────────────▼─────────────┐
-         │   LOCAL MAPPING（异步）    │
-         │   • 地图点三角化            │
-         │   • 局部 BA (Ceres)        │
-         │   • 地图点/关键帧剔除       │
-         └─────────────┬─────────────┘
-                       │
-         ┌─────────────▼─────────────┐
-         │   LOOP CLOSING（异步）     │
-         │   • BoW 回环检测           │
-         │   • Sim(3) 几何验证        │
-         │   • 位姿图优化 (g2o)       │
-         │   • 全局 BA                │
-         └─────────────┬─────────────┘
-                       │ 最终位姿 + 稀疏深度锚点
-         ┌─────────────▼─────────────┐
-         │   DENSE RECONSTRUCTION    │
-         │   • 本地学习深度推理       │
-         │   • 稀疏尺度标定           │
-         │   • 多视角一致性过滤       │
-         │   • 彩色体素融合           │
-         └───────────────────────────┘
+```bash
+pip install ./pybind
 ```
 
-## 功能特性
+```python
+import slamforge
 
-| 类别       | 状态 | 描述                                           |
-| ---------- | ---- | ---------------------------------------------- |
-| 跟踪前端   | ✅    | 双视图初始化、运动模型、局部地图跟踪、重定位   |
-| 局部建图   | ✅    | 三角化、局部 BA (Ceres)、地图点/关键帧剔除     |
-| 稠密建图   | 🧪    | 本地深度推理、稀疏尺度标定、多视角体素融合      |
-| 回环闭合   | ✅    | FBOW 词袋、Sim(3) 验证、位姿图 (g2o)、全局 BA  |
-| ORB 特征   | ✅    | 多尺度金字塔、四叉树均匀分布、自适应阈值       |
-| 配置系统   | ✅    | YAML 配置 + 模式校验                           |
-| 桌面 Beta  | 🧪    | Windows/Linux 视频工作流、结果查看与 PLY 导出  |
-| CLI 工具   | ✅    | `run`、`eval`、`benchmark` 子命令              |
-| ROS2 节点  | ✅    | 实时 SLAM，发布 PoseStamped、PointCloud2、TF   |
-| Python API | ✅    | pybind11 绑定，numpy 互操作                    |
-| 评估工具   | ✅    | ATE、RPE、轨迹可视化、批量基准测试             |
-| Docker     | ✅    | 一键构建运行                                   |
-| 文档       | ✅    | Doxygen API 文档、架构说明、快速开始、调优指南 |
-| 单元测试   | ✅    | 20 项核心/CLI 测试及桌面结果查看器冒烟测试     |
-| CI/CD      | ✅    | GitHub Actions: 构建、测试、lint、文档、Docker |
-| 基准测试   | ✅    | Google Benchmark: ORB、PnP、三角化             |
+cfg = slamforge.SystemConfig.load_from_yaml("config/euroc.yaml")
+with slamforge.System(cfg) as slam:  # 默认 ProcessingMode.OFFLINE
+    for image, timestamp in frames:  # (H x W) 灰度或 (H x W x 3) BGR uint8 数组
+        pose = slam.track_monocular(image, timestamp)  # 4x4 世界到相机变换，或 None
 
-## 发布回归基线
+slam.save_trajectory("trajectory.txt", "tum")  # 经回环校正的相机到世界位姿
+points = slam.map_points()                     # (N x 3) NumPy 数组
+```
 
-发布门禁包含对一段已标定、已矫正的 4757 帧 TUM MonoVO 序列进行两次完整运行；两次输出的
-轨迹与稀疏地图逐字节一致。
+### C++
+
+```cpp
+#include <fstream>
+#include <slamforge/slamforge.h>
+
+auto config = slamforge::SystemConfig::LoadFromYAML("config/euroc.yaml");
+slamforge::System slam(*config);  // ProcessingMode::kOffline
+for (const auto& [image, timestamp] : frames) {
+    if (std::optional<slamforge::SE3> Tcw = slam.TrackMonocular(image, timestamp)) {
+        // *Tcw 是当前帧的世界到相机位姿
+    }
+}
+slam.Shutdown();  // 等待局部建图完成并应用回环校正
+
+std::ofstream out("trajectory.txt");
+slamforge::io::WriteTrajectory(out, slam.Trajectory(), slamforge::io::TrajectoryFormat::kTum);
+```
+
+执行 `cmake --install build` 后，可通过 `find_package(SLAMForge REQUIRED)` 和
+`target_link_libraries(app PRIVATE SLAMForge::slamforge_core)` 链接本库。
+
+## 命令行工具
+
+```bash
+# 图像序列；TUM/EuRoC 风格数据可保留原始时间戳
+slamforge_cli run --config config/euroc.yaml --input /data/mav0/cam0/data \
+    --timestamps /data/mav0/cam0/data.csv --output trajectory.txt --output-format euroc
+
+# 视频输入，同时输出稀疏和稠密地图（稠密地图需要启用 ONNX Runtime 构建）
+slamforge_cli run --config my_camera.yaml --input video.mp4 \
+    --map-output sparse_map.ply --dense-output map.ply
+```
+
+评估由 Python 脚本完成，适用于任何 TUM、KITTI 或 EuRoC 格式的轨迹：
+
+```bash
+python3 tools/evaluate_ate.py trajectory.txt groundtruth.txt --plot   # Sim(3) 对齐后的 ATE
+python3 tools/evaluate_rpe.py trajectory.txt groundtruth.txt           # 相对位姿误差
+python3 tools/benchmark.py --dataset-dir /data/kitti --config config/kitti.yaml
+```
+
+## ROS 2 节点
+
+```bash
+source /opt/ros/$ROS_DISTRO/setup.bash
+cmake -B build -DSLAMFORGE_BUILD_ROS2=ON && cmake --build build
+./build/apps/slamforge_ros_node --ros-args -p config_path:=config/euroc.yaml
+```
+
+节点订阅 `image` 话题（可用 `-r image:=/camera/image_raw` 重映射），发布 `~/pose`
+（`PoseStamped`）、`~/map_cloud`（`PointCloud2`）、`~/keyframes`（`Marker`）以及
+`odom` → `camera_link` 变换。节点以在线模式运行，并在退出时把经回环校正的轨迹写到
+`output_trajectory` 参数指定的路径。
+
+## 工作原理
+
+```
+图像 ──► 跟踪 ────────────► 局部建图 ────────────► 回环闭合 ─────────► 稠密阶段
+         ORB 特征             三角化                 候选检索             （可选，离线）
+         双视图初始化         地图点剔除             Sim(3) + PnP         学习式深度
+         运动模型 / PnP       局部 BA（Ceres）       几何验证             尺度校准
+         局部地图跟踪                                全轨迹校正           多视图过滤
+         关键帧决策                                                       体素融合
+```
+
+跟踪运行在调用者线程上，局部建图运行在工作线程上。回环闭合在在线模式下运行于第二个工作线程，
+在离线模式下于最后一帧之后运行一次。详见 [docs/architecture.md](docs/architecture.md)。
+
+| 模块       | 状态 | 说明                                                   |
+| ---------- | ---- | ------------------------------------------------------ |
+| 跟踪       | ✅    | 双视图初始化、运动模型、局部地图跟踪                    |
+| 局部建图   | ✅    | 基于共视关键帧的三角化、Ceres 局部 BA                   |
+| 回环闭合   | 🧪    | 基于描述子的检测；校正在运行结束后应用                  |
+| 稠密建图   | 🧪    | 需要 ONNX Runtime 与 Depth Anything V2 Small 模型       |
+| 接口       | ✅    | C++ `System`、Python、命令行、ROS 2 节点、Qt 桌面应用   |
+| 评估       | ✅    | ATE、RPE、轨迹绘图、批量基准测试脚本                    |
+| 尚未支持   | —    | 词袋位置识别、位姿图优化、地图保存/加载、双目/RGB-D/IMU |
+
+## 参考结果
+
+发布门禁会对一段已标定、已矫正的 4757 帧 TUM MonoVO 序列运行两次；两次输出的轨迹和稀疏
+地图逐字节一致。
 
 | 位姿数 | 初始化后丢失 | 关键帧 | 刚性回环 | 稠密点数 | 部分真值 ATE RMSE |
 | ------ | ------------ | ------ | -------- | -------- | ----------------- |
 | 4556   | 0            | 598    | 2        | 886813   | 1.554 m           |
 
 ATE 是在 954 个具有有限真值的位姿上进行全局 Sim(3) 对齐后的结果。这只是单个序列的回归
-数据，不代表广泛数据集精度，也不构成测绘级精度声明。
+数据，不代表广泛的数据集精度。公开数据集评测是[路线图](ROADMAP.md)的第一项工作。
 
-## 技术栈
+## 项目结构
 
-| 层次     | 技术                         | 用途                     |
-| -------- | ---------------------------- | ------------------------ |
-| 语言     | C++20                        | 核心引擎                 |
-| 构建     | CMake 3.20+                  | 构建系统                 |
-| 线性代数 | Eigen 3.3+ + Sophus          | 矩阵运算 + 李群李代数    |
-| 视觉     | OpenCV 4.x                   | ORB、PnP、对极几何       |
-| 稠密深度 | Depth Anything V2 Small + ONNX Runtime | 本地表面深度推理 |
-| 局部优化 | Ceres Solver                 | 局部光束法平差           |
-| 位姿图   | g2o                          | 回环闭合位姿图优化       |
-| 词袋     | FBOW                         | DBoW2 兼容的视觉位置识别 |
-| 日志     | spdlog                       | 结构化异步日志           |
-| 配置     | yaml-cpp                     | 运行时参数               |
-| CLI      | CLI11                        | 命令行参数解析           |
-| 绑定     | pybind11                     | C++ → Python 桥接        |
-| 测试     | GoogleTest, Google Benchmark | 单元测试 + 微基准        |
-| 容器     | Docker                       | 可复现环境               |
-
-## CLI 使用
-
-```bash
-# 对图片目录运行 SLAM
-slamforge_cli run --config config/kitti.yaml --input /data/images --output traj.txt
-
-# 对 TUM/EuRoC 图片序列保留原始时间戳
-slamforge_cli run --config config/euroc.yaml --input /data/images \
-    --timestamps /data/timestamps.txt --output traj.txt
-
-# 对视频运行 SLAM，并在桌面发布包中生成稠密彩色地图
-slamforge_cli run --config config/kitti.yaml --input /data/video.mp4 --fps 30 \
-    --map-output sparse_map.ply --dense-output map.ply
-
-# 评估轨迹精度
-slamforge_cli eval --estimated traj.txt --groundtruth gt.txt --format kitti
-
-# 批量基准测试
-slamforge_cli benchmark --dataset-dir /data/kitti --config config/kitti.yaml
 ```
-
-## Python API
-
-```python
-import numpy as np
-import slamforge
-
-cfg = slamforge.load_config("config/kitti.yaml")
-camera = slamforge.Camera(cfg.camera)
-tracker = slamforge.Tracker(camera, cfg.tracking, cfg.orb)
-
-for frame in frames:
-    pose = tracker.track(frame, timestamp)
-    if pose is not None:
-        print(f"位置: {pose.position}")
-
-map_ = tracker.get_map()
-print(f"关键帧: {map_.keyframe_count}, 地图点: {map_.map_point_count}")
-```
-
-## 从源码构建
-
-```bash
-sudo apt-get install -y build-essential cmake libopencv-dev libeigen3-dev \
-    libspdlog-dev libyaml-cpp-dev libceres-dev
-
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DSLAMFORGE_BUILD_TESTS=ON
-cmake --build build -j$(nproc)
-cd build && ctest --output-on-failure
+include/slamforge/     公共头文件
+  system.h             System：流水线入口
+  core/                基础类型、相机、帧、关键帧、地图点、地图、配置
+  features/            ORB 特征提取
+  geometry/            SE(3)/Sim(3)、PnP、三角化
+  tracking/            跟踪器、双视图初始化、特征匹配
+  mapping/             局部建图、稠密建图
+  loop_closing/        回环检测、验证、校正
+  optimization/        光束法平差（Ceres）
+  io/                  轨迹、地图与视频的输入输出
+src/                   实现文件，目录结构与 include/ 对应
+apps/                  命令行、ROS 2 节点、Qt 桌面应用
+pybind/                Python 绑定与打包
+tests/                 单元测试（GoogleTest）、Python 测试、微基准测试
+tools/                 轨迹评估与基准测试脚本
+config/                相机与算法预设（KITTI、EuRoC、TUM）
+docs/                  架构、快速开始、调参指南、桌面应用
 ```
 
 ## 文档
 
-- [快速开始指南](docs/quick_start.md)
-- [架构概览](docs/architecture.md)
-- [调优指南](docs/tuning_guide.md)
-- [桌面 Beta 指南](docs/desktop.md)
-- [API 文档](https://JackXing875.github.io/SLAMForge/)
+- [快速开始](docs/quick_start.md)：从安装到评估一条轨迹
+- [架构说明](docs/architecture.md)：流水线、线程与数据结构
+- [调参指南](docs/tuning_guide.md)：每个配置参数的作用
+- [桌面应用](docs/desktop.md)：构建和使用 Qt 应用
+- [路线图](ROADMAP.md)：项目定位、当前局限与改进计划
+- [API 参考](https://JackXing875.github.io/SLAMForge/)：Doxygen
 
 ## 参与贡献
 
-详见 [CONTRIBUTING.md](CONTRIBUTING.md)
+欢迎贡献。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍了开发环境、代码风格以及每个 Pull Request
+必须通过的检查；想找有价值的工作，可以从 [ROADMAP.md](ROADMAP.md) 开始。
 
-## 开源协议
+## 许可证
 
-本项目采用 GNU General Public License v3.0 only（GPL-3.0-only）许可证。详见 [LICENSE](LICENSE)。
-
----
-
-*技术栈: C++20 • Eigen • Sophus • OpenCV • Ceres • g2o • FBOW*
+GNU General Public License v3.0 only，详见 [LICENSE](LICENSE)。
