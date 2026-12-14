@@ -18,6 +18,17 @@ sequence, and offline runs are about 12% faster.
   `map_points` and context-manager support. Images may be gray or BGR and non-contiguous.
 - `ROADMAP.md` with the project's positioning, baseline measurements and phased plan.
 - CI builds and tests the Python bindings and builds the ROS 2 node.
+- An accuracy gate: `slamforge_render_room` renders a synthetic room loop with exact ground
+  truth, and the `accuracy_synthetic_loop` test (ctest label `accuracy`) fails when frames
+  tracked, ATE, scale drift or loop closure regress, or when two runs differ. CI runs it in
+  every Release job.
+- Per-stage timing: `System::Timing()`, Python `System.timing()`, and the CLI's `--timing`
+  table and `--stats` JSON summary.
+- `tools/download_datasets.py` downloads EuRoC MAV and TUM RGB-D sequences (resumable, parallel,
+  and only the requested EuRoC sequence out of each multi-gigabyte archive).
+- Configurations for TUM RGB-D (`tum_fr1.yaml`, `tum_fr2.yaml`, `tum_fr3.yaml`) and the
+  remaining KITTI cameras (`kitti_03.yaml`, `kitti_04-12.yaml`).
+- [docs/benchmarks.md](docs/benchmarks.md) with the methodology and the first public results.
 
 ### Changed
 
@@ -32,6 +43,12 @@ sequence, and offline runs are about 12% faster.
 - The CLI and the ROS 2 node are built on `System`. The ROS 2 node writes the loop-corrected
   trajectory when it shuts down.
 - The ORB extractor creates its OpenCV detectors once instead of on every frame.
+- **Breaking:** `tools/benchmark.py` takes a dataset and sequence names
+  (`benchmark.py tum fr1_xyz`), finds the configuration and ground truth itself, and reports
+  frames tracked, ATE, RPE over one second, scale drift and run time.
+- Trajectory evaluation pairs each pose with its nearest ground-truth sample, as TUM's
+  `associate.py` does, instead of the first sample within the time tolerance.
+- The CLI's run summary includes the run time.
 - The Docker image is a multi-stage build on distribution packages.
 
 ### Removed

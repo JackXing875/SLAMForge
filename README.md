@@ -17,9 +17,10 @@ tool, a ROS 2 node and a desktop application. An optional offline stage fuses le
 depth at the estimated poses into a dense colored point cloud.
 
 > **Project status: beta.** SLAMForge works best on calibrated, well-textured footage with
-> steady motion. Its accuracy has not yet been benchmarked on public datasets, monocular scale
-> drift is still significant, and loop closure is applied after the run rather than live. The
-> [roadmap](ROADMAP.md) lists what is missing and the order in which it will be addressed.
+> steady motion. On public benchmarks it keeps tracking, but the monocular scale still breaks
+> on two of four TUM RGB-D sequences ([results](docs/benchmarks.md)), and loop closure is
+> applied after the run rather than live. The [roadmap](ROADMAP.md) lists what is missing and
+> the order in which it will be addressed.
 
 ## Why SLAMForge
 
@@ -129,12 +130,22 @@ slamforge_cli run --config my_camera.yaml --input video.mp4 \
     --map-output sparse_map.ply --dense-output map.ply
 ```
 
+`--timing` prints the wall time of every pipeline stage, and `--stats run.json` writes the run
+summary and timing as JSON.
+
 Evaluation lives in Python scripts that work with any TUM, KITTI or EuRoC trajectory:
 
 ```bash
 python3 tools/evaluate_ate.py trajectory.txt groundtruth.txt --plot   # Sim(3)-aligned ATE
 python3 tools/evaluate_rpe.py trajectory.txt groundtruth.txt           # relative pose error
-python3 tools/benchmark.py --dataset-dir /data/kitti --config config/kitti.yaml
+```
+
+Public benchmarks are one command each to download and to run
+([methodology and results](docs/benchmarks.md)):
+
+```bash
+python3 tools/download_datasets.py tum fr1_xyz fr1_desk     # also: euroc MH_01_easy ...
+python3 tools/benchmark.py tum fr1_xyz fr1_desk             # ATE, RPE, scale drift, run time
 ```
 
 ## ROS 2 node
@@ -172,10 +183,22 @@ a second worker in online mode, and once after the last frame in offline mode. D
 | Loop closing  | 🧪      | Descriptor-based detection; correction applied after the run         |
 | Dense mapping | 🧪      | Needs ONNX Runtime and the Depth Anything V2 Small model             |
 | Interfaces    | ✅      | C++ `System`, Python, CLI, ROS 2 node, Qt desktop app                |
-| Evaluation    | ✅      | ATE, RPE, trajectory plots, batch benchmark scripts                  |
+| Evaluation    | ✅      | Dataset download and benchmark scripts, CI accuracy gate, stage timing |
 | Not yet       | —      | Bag-of-words place recognition, pose graph, map save/load, stereo/RGB-D/IMU |
 
 ## Reference results
+
+Accuracy is measured on a synthetic loop, which CI checks on every change, and on public
+datasets; [docs/benchmarks.md](docs/benchmarks.md) has the methodology and the full tables.
+Offline mode, Sim(3)-aligned ATE, loop closing off on the public datasets:
+
+| Sequence | Path | Frames tracked | ATE RMSE | Scale drift |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic room loop (CI gate) | 10.1 m | 99.4% | 1.110 m | 6.49× |
+| TUM fr1_xyz | 7.9 m | 98.9% | 0.022 m | 1.10× |
+| TUM fr1_desk | 9.4 m | 98.4% | 0.845 m | 103× |
+| TUM fr2_desk | 18.5 m | 98.3% | 1.368 m | 8.87× |
+| TUM fr3_long_office_household | 21.8 m | 97.2% | 0.094 m | 1.21× |
 
 The release gate runs a calibrated, rectified 4,757-frame TUM MonoVO sequence twice; both runs
 produce byte-identical trajectories and sparse maps.
@@ -184,9 +207,7 @@ produce byte-identical trajectories and sparse maps.
 | ----- | --------------- | --------- | ----------- | ------------ | ------------------- |
 | 4,556 | 0               | 598       | 2           | 886,813      | 1.554 m             |
 
-ATE uses global Sim(3) alignment over the 954 poses that have finite ground truth. This is a
-single-sequence regression result, not a broad accuracy benchmark. Public benchmark numbers are
-the first item on the [roadmap](ROADMAP.md).
+ATE uses global Sim(3) alignment over the 954 poses that have finite ground truth.
 
 ## Project layout
 
@@ -204,8 +225,8 @@ include/slamforge/     Public headers
 src/                   Implementation, mirroring include/
 apps/                  CLI, ROS 2 node, Qt desktop application
 pybind/                Python bindings and packaging
-tests/                 Unit tests (GoogleTest), Python tests, micro-benchmarks
-tools/                 Trajectory evaluation and benchmarking scripts
+tests/                 Unit tests (GoogleTest), Python tests, accuracy gate, micro-benchmarks
+tools/                 Dataset download, benchmark and trajectory evaluation scripts
 config/                Camera and algorithm presets (KITTI, EuRoC, TUM)
 docs/                  Architecture, quick start, tuning guide, desktop app
 ```

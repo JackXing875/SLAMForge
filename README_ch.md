@@ -14,9 +14,10 @@ SLAMForge 是一个用 C++20 编写的紧凑型特征点单目视觉 SLAM 系统
 同一套流程可以通过 C++、Python、命令行、ROS 2 节点和桌面应用调用。可选的离线稠密阶段
 会在估计出的位姿上融合学习式单目深度，生成稠密彩色点云。
 
-> **项目状态：Beta。** SLAMForge 在已标定、纹理丰富、运动平稳的视频上效果最好。它的精度
-> 还没有在公开数据集上系统评测，单目尺度漂移仍然明显，回环校正目前在运行结束后才应用，
-> 而不是实时生效。[路线图](ROADMAP.md) 列出了现存的不足以及解决顺序。
+> **项目状态：Beta。** SLAMForge 在已标定、纹理丰富、运动平稳的视频上效果最好。公开数据集
+> 评测显示，它能持续跟踪，但在 4 个 TUM RGB-D 序列中有 2 个单目尺度仍会崩坏
+> （[评测结果](docs/benchmarks.md)）；回环校正目前在运行结束后才应用，而不是实时生效。
+> [路线图](ROADMAP.md) 列出了现存的不足以及解决顺序。
 
 ## 为什么选择 SLAMForge
 
@@ -123,12 +124,20 @@ slamforge_cli run --config my_camera.yaml --input video.mp4 \
     --map-output sparse_map.ply --dense-output map.ply
 ```
 
+`--timing` 会打印每个流水线阶段的耗时，`--stats run.json` 会把运行摘要和耗时写成 JSON。
+
 评估由 Python 脚本完成，适用于任何 TUM、KITTI 或 EuRoC 格式的轨迹：
 
 ```bash
 python3 tools/evaluate_ate.py trajectory.txt groundtruth.txt --plot   # Sim(3) 对齐后的 ATE
 python3 tools/evaluate_rpe.py trajectory.txt groundtruth.txt           # 相对位姿误差
-python3 tools/benchmark.py --dataset-dir /data/kitti --config config/kitti.yaml
+```
+
+公开数据集的下载和评测各只需一条命令（[方法与结果](docs/benchmarks.md)）：
+
+```bash
+python3 tools/download_datasets.py tum fr1_xyz fr1_desk     # 也支持 euroc MH_01_easy 等
+python3 tools/benchmark.py tum fr1_xyz fr1_desk             # ATE、RPE、尺度漂移、运行时间
 ```
 
 ## ROS 2 节点
@@ -165,10 +174,22 @@ cmake -B build -DSLAMFORGE_BUILD_ROS2=ON && cmake --build build
 | 回环闭合   | 🧪    | 基于描述子的检测；校正在运行结束后应用                  |
 | 稠密建图   | 🧪    | 需要 ONNX Runtime 与 Depth Anything V2 Small 模型       |
 | 接口       | ✅    | C++ `System`、Python、命令行、ROS 2 节点、Qt 桌面应用   |
-| 评估       | ✅    | ATE、RPE、轨迹绘图、批量基准测试脚本                    |
+| 评估       | ✅    | 数据集下载与基准测试脚本、CI 精度门禁、分阶段计时       |
 | 尚未支持   | —    | 词袋位置识别、位姿图优化、地图保存/加载、双目/RGB-D/IMU |
 
 ## 参考结果
+
+精度在两类数据上衡量：一是合成回环序列，CI 对每次改动都会检查；二是公开数据集。方法和完整
+表格见 [docs/benchmarks.md](docs/benchmarks.md)。以下均为离线模式、Sim(3) 对齐后的 ATE，
+公开数据集上关闭回环：
+
+| 序列 | 路径长度 | 跟踪帧比例 | ATE RMSE | 尺度漂移 |
+| --- | ---: | ---: | ---: | ---: |
+| 合成房间回环（CI 门禁） | 10.1 m | 99.4% | 1.110 m | 6.49× |
+| TUM fr1_xyz | 7.9 m | 98.9% | 0.022 m | 1.10× |
+| TUM fr1_desk | 9.4 m | 98.4% | 0.845 m | 103× |
+| TUM fr2_desk | 18.5 m | 98.3% | 1.368 m | 8.87× |
+| TUM fr3_long_office_household | 21.8 m | 97.2% | 0.094 m | 1.21× |
 
 发布门禁会对一段已标定、已矫正的 4757 帧 TUM MonoVO 序列运行两次；两次输出的轨迹和稀疏
 地图逐字节一致。
@@ -177,8 +198,7 @@ cmake -B build -DSLAMFORGE_BUILD_ROS2=ON && cmake --build build
 | ------ | ------------ | ------ | -------- | -------- | ----------------- |
 | 4556   | 0            | 598    | 2        | 886813   | 1.554 m           |
 
-ATE 是在 954 个具有有限真值的位姿上进行全局 Sim(3) 对齐后的结果。这只是单个序列的回归
-数据，不代表广泛的数据集精度。公开数据集评测是[路线图](ROADMAP.md)的第一项工作。
+ATE 是在 954 个具有有限真值的位姿上进行全局 Sim(3) 对齐后的结果。
 
 ## 项目结构
 
@@ -196,8 +216,8 @@ include/slamforge/     公共头文件
 src/                   实现文件，目录结构与 include/ 对应
 apps/                  命令行、ROS 2 节点、Qt 桌面应用
 pybind/                Python 绑定与打包
-tests/                 单元测试（GoogleTest）、Python 测试、微基准测试
-tools/                 轨迹评估与基准测试脚本
+tests/                 单元测试（GoogleTest）、Python 测试、精度门禁、微基准测试
+tools/                 数据集下载、基准测试与轨迹评估脚本
 config/                相机与算法预设（KITTI、EuRoC、TUM）
 docs/                  架构、快速开始、调参指南、桌面应用
 ```
