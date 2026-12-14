@@ -1,0 +1,54 @@
+config/kitti_03.yaml
+  s_c8f150ae7ae9d2::t_ae93def0431e03 1-48
+config/tum_fr1.yaml
+  s_c8f150ae7ae9d2::t_ae93def0431e03 1-49
+tests/CMakeLists.txt
+  s_c8f150ae7ae9d2::t_fc097e56752f85 40-44
+  s_c8f150ae7ae9d2::t_2617144430f0dc 45-47
+.gitignore
+  s_c8f150ae7ae9d2::t_ca5e83e3cc97d4 6-9
+tools/download_datasets.py
+  s_c8f150ae7ae9d2::t_79eef35360522d 1-36,38-43,45-50,52-67,70-73,75-99,101,105-160,163-196,210-229,259-263,265-266,269,271-277,279-283,286,288,291-298,315-321,323-327,330-331,333-375
+  s_c8f150ae7ae9d2::t_ca5e83e3cc97d4 68-69,74,100,102-104,161-162,267-268,284-285,328-329
+  s_c8f150ae7ae9d2::t_ffdcbbf6812b72 197-209,270,278
+  s_c8f150ae7ae9d2::t_8d284e7d8e9283 37
+  s_c8f150ae7ae9d2::t_da2e08ba508b5b 44,51,230-258,264,287,289-290,299-314,322,332
+config/tum_fr2.yaml
+  s_c8f150ae7ae9d2::t_ae93def0431e03 1-49
+tests/python/test_benchmark_tools.py
+  s_c8f150ae7ae9d2::t_c36edde8ac31ca 2,27
+  s_c8f150ae7ae9d2::t_c9ac5684a2bdc7 3,8,21-26,125-167
+  s_c8f150ae7ae9d2::t_614e3c67858003 1,4-7,9-20,28-124,168-171
+config/kitti_04-12.yaml
+  s_c8f150ae7ae9d2::t_ae93def0431e03 1-48
+config/tum_fr3.yaml
+  s_c8f150ae7ae9d2::t_ae93def0431e03 1-50
+tools/benchmark.py
+  s_c8f150ae7ae9d2::t_594567cbe71f83 199
+  s_c8f150ae7ae9d2::t_5e39a361af8ab0 109
+  s_c8f150ae7ae9d2::t_80e79ed096874b 2,5-21,24-25,29-32,35-36,39,41-108,110-132,134-158,160-196,198,201-202,206-217,219-262,266
+  s_c8f150ae7ae9d2::t_5ab86ef998c737 200
+tools/dataset_registry.py
+  s_c8f150ae7ae9d2::t_8d284e7d8e9283 1-86,88-127
+  s_c8f150ae7ae9d2::t_ea5c0287423729 87
+config/kitti.yaml
+  s_c8f150ae7ae9d2::t_ae93def0431e03 2,7-8
+.dockerignore
+  s_c8f150ae7ae9d2::t_ca5e83e3cc97d4 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1fa39539357a082c7e7da163be864560aeabb9a",
+  "prompts": {},
+  "sessions": {
+    "s_c8f150ae7ae9d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "56fcab0f-fd11-431b-8947-8dbea7b5595f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Schrieffer <xjack875@gmail.com>"
+    }
+  }
+}
