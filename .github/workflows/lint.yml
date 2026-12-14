@@ -32,13 +32,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Use Canonical package mirrors
+        run: |
+          printf '%s\n' \
+            'https://archive.ubuntu.com/ubuntu/ priority:1' \
+            'https://security.ubuntu.com/ubuntu/ priority:2' \
+            | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+
       - name: Install dependencies
         run: |
-          sudo apt-get update
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y \
             build-essential cmake clang-tidy \
             libgl1-mesa-dev \
-            libceres-dev libeigen3-dev libopencv-dev libyaml-cpp-dev \
+            libceres-dev libeigen3-dev libopencv-dev libunwind-dev libyaml-cpp-dev \
             qt6-base-dev
 
       - name: Generate compile_commands.json

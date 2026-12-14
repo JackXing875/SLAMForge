@@ -29,9 +29,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Use Canonical package mirrors
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          printf '%s\n' \
+            'https://archive.ubuntu.com/ubuntu/ priority:1' \
+            'https://security.ubuntu.com/ubuntu/ priority:2' \
+            | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+
+      # libceres-dev pulls in libunwind-dev through glog.  The Ubuntu 22.04
+      # runner image ships a conflicting libunwind package that apt only
+      # replaces when libunwind-dev is requested explicitly.
       - name: Install system dependencies
         run: |
-          sudo apt-get update
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             cmake \
@@ -39,6 +50,7 @@ jobs:
             libceres-dev \
             libeigen3-dev \
             libopencv-dev \
+            libunwind-dev \
             libyaml-cpp-dev \
             python3 \
             python3-dev \
@@ -109,9 +121,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Use Canonical package mirrors
+        run: |
+          printf '%s\n' \
+            'https://archive.ubuntu.com/ubuntu/ priority:1' \
+            'https://security.ubuntu.com/ubuntu/ priority:2' \
+            | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+
       - name: Install system dependencies
         run: |
-          sudo apt-get update
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             cmake \
@@ -119,6 +138,7 @@ jobs:
             libceres-dev \
             libeigen3-dev \
             libopencv-dev \
+            libunwind-dev \
             libyaml-cpp-dev \
             python3 \
             python3-numpy
