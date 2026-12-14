@@ -1,0 +1,51 @@
+ROADMAP.md
+  s_c8f150ae7ae9d2::t_09caf2d448e43c 52
+  s_c8f150ae7ae9d2::t_70925c02e90b22 85
+  s_c8f150ae7ae9d2::t_4f101c85142d8f 64-72,84,135,145
+  s_c8f150ae7ae9d2::t_36c65362afbdd0 54,78,82
+  s_c8f150ae7ae9d2::t_efaa0795274ec9 87
+  s_c8f150ae7ae9d2::t_c34a642808dd08 38-41,43-45,50-51,53,56-57,62-63,74,112,114-120,123,143-144
+  s_c8f150ae7ae9d2::t_1f2e0a887f8b9f 133-134
+  s_c8f150ae7ae9d2::t_15b8028d52bd9c 73
+docs/benchmarks.md
+  s_c8f150ae7ae9d2::t_dcaae1b81298c6 1-9,13-28,32-33,35-54,58-60,93-130,134-140,142-194,198-202
+  s_c8f150ae7ae9d2::t_a7d33f46491593 79-82,86-89
+  s_c8f150ae7ae9d2::t_efaa0795274ec9 55-57,85,92,203-205
+  s_c8f150ae7ae9d2::t_8a3f9914fb38df 10-12
+  s_c8f150ae7ae9d2::t_50dc2e053842b6 195-197
+  s_c8f150ae7ae9d2::t_4f101c85142d8f 61-78,83-84,90-91,141
+  s_c8f150ae7ae9d2::t_9e89baf16a9519 29-31,34,131-133
+README_ch.md
+  s_c8f150ae7ae9d2::t_685de758986f96 17,19-20,177,219-220
+  s_c8f150ae7ae9d2::t_dbd223e7b5ccda 182-185,201
+  s_c8f150ae7ae9d2::t_ea98c5cfb34381 127-128,134-140
+  s_c8f150ae7ae9d2::t_4f101c85142d8f 18,186-192
+  s_c8f150ae7ae9d2::t_7519511b366308 193
+docs/quick_start.md
+  s_c8f150ae7ae9d2::t_a80c7912344202 45-47,50-56,119-130
+README.md
+  s_c8f150ae7ae9d2::t_dbd223e7b5ccda 191-194,210
+  s_c8f150ae7ae9d2::t_4f101c85142d8f 20-21,195-201
+  s_c8f150ae7ae9d2::t_685de758986f96 22-23,133-135,141-148,186,228-229
+  s_c8f150ae7ae9d2::t_e836f1782536f1 202
+CONTRIBUTING.md
+  s_c8f150ae7ae9d2::t_a80c7912344202 28-31,48-51,82,84
+CHANGELOG.md
+  s_c8f150ae7ae9d2::t_3a090228084289 21-31,46-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6996e6566e717171e1fa17363d9b4c0a24308104",
+  "prompts": {},
+  "sessions": {
+    "s_c8f150ae7ae9d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "56fcab0f-fd11-431b-8947-8dbea7b5595f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Schrieffer <xjack875@gmail.com>"
+    }
+  }
+}
