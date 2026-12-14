@@ -14,6 +14,7 @@ add_library(slamforge_core STATIC
     core/map_point.cpp
     core/map.cpp
     io/map_export.cpp
+    io/trajectory_writer.cpp
     features/orb_extractor.cpp
     geometry/se3.cpp
     geometry/triangulation.cpp
@@ -30,6 +31,7 @@ add_library(slamforge_core STATIC
     loop_closing/loop_closing.cpp
     optimization/ceres_compat.h
     optimization/ba.cpp
+    system.cpp
 )
 
 # The Python extension links slamforge_core into a shared module.  Building the

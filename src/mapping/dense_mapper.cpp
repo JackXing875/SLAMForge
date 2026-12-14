@@ -165,7 +165,7 @@ cv::Mat ColorForKeyFrame(const KeyFrame& keyframe, int output_width) {
     return resized;
 }
 
-std::vector<std::shared_ptr<KeyFrame>> SelectKeyFrames(Map& map, int maximum) {
+std::vector<std::shared_ptr<KeyFrame>> SelectKeyFrames(const Map& map, int maximum) {
     std::vector<std::shared_ptr<KeyFrame>> candidates;
     for (const auto& keyframe : map.GetAllKeyFrames()) {
         if (keyframe && !keyframe->IsBad() && keyframe->Pose().matrix().allFinite() &&
@@ -193,7 +193,7 @@ std::vector<std::shared_ptr<KeyFrame>> SelectKeyFrames(Map& map, int maximum) {
     return selected;
 }
 
-std::vector<DepthAnchor> BuildAnchors(const KeyFrame& keyframe, Map& map,
+std::vector<DepthAnchor> BuildAnchors(const KeyFrame& keyframe, const Map& map,
                                       const cv::Mat& prediction) {
     std::vector<DepthAnchor> anchors;
     const auto& keypoints = keyframe.KeyPoints();
@@ -441,7 +441,7 @@ bool DenseMapper::RuntimeAvailable() noexcept {
 #endif
 }
 
-DenseReconstructionResult DenseMapper::Reconstruct(Map& map,
+DenseReconstructionResult DenseMapper::Reconstruct(const Map& map,
                                                    const std::filesystem::path& model_path,
                                                    const std::filesystem::path& output_path,
                                                    const ProgressCallback& progress) const {

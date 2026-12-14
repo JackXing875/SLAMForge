@@ -12,17 +12,6 @@ if(SLAMFORGE_BUILD_APPS)
         CLI11::CLI11
     )
 
-    # Keep installed evaluation scripts relocatable: the binary receives the
-    # path from its bindir to the shared data directory instead of an absolute
-    # install prefix, so `cmake --install --prefix ...` also works.
-    file(RELATIVE_PATH SLAMFORGE_TOOLS_RELATIVE_TO_BINDIR
-        "${CMAKE_INSTALL_FULL_BINDIR}"
-        "${CMAKE_INSTALL_FULL_DATADIR}/slamforge/tools"
-    )
-    target_compile_definitions(slamforge_cli PRIVATE
-        "SLAMFORGE_TOOLS_RELATIVE_TO_BINDIR=\"${SLAMFORGE_TOOLS_RELATIVE_TO_BINDIR}\""
-    )
-
     # Workaround: OpenCV's highgui/imgcodecs pull in GDAL which needs curl
     find_package(CURL QUIET)
     if(CURL_FOUND)
@@ -34,7 +23,7 @@ if(SLAMFORGE_BUILD_APPS)
         set_target_properties(slamforge_cli PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
     endif()
 
-    # Install the CLI application
+    # Install the CLI application and the Python evaluation tools.
     install(TARGETS slamforge_cli
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Desktop
     )

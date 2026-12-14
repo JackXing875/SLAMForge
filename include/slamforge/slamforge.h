@@ -31,6 +31,7 @@
 
 // ── Input / Output ───────────────────────────────────────────────────────────
 #include "slamforge/io/map_export.h"
+#include "slamforge/io/trajectory_writer.h"
 
 // ── Tracking ─────────────────────────────────────────────────────────────────
 #include "slamforge/tracking/initializer.h"
@@ -49,3 +50,6 @@
 
 // ── Optimization ─────────────────────────────────────────────────────────────
 #include "slamforge/optimization/ba.h"
+
+// ── Pipeline ─────────────────────────────────────────────────────────────────
+#include "slamforge/system.h"

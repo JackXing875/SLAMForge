@@ -2,12 +2,13 @@
 // SLAMForge ROS2 Node — real-time monocular SLAM for ROS2
 // =============================================================================
 //
-// Subscribes to sensor_msgs/Image, runs the SLAMForge tracking pipeline,
+// Subscribes to sensor_msgs/Image, runs slamforge::System in online mode,
 // and publishes:
 //   - geometry_msgs/PoseStamped   (camera pose)
 //   - sensor_msgs/PointCloud2     (sparse map points)
 //   - visualization_msgs/Marker   (keyframe frustums)
 //   - TF: odom → camera_link
+// The loop-corrected trajectory is written in TUM format on shutdown.
 //
 // Build: -DSLAMFORGE_BUILD_ROS2=ON (requires ROS2 Humble/Iron + cv_bridge + tf2_ros)
 // =============================================================================
@@ -26,6 +27,8 @@
 #include <tf2_ros/transform_broadcaster.h>
 
 #include <chrono>
+#include <fstream>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -63,29 +66,8 @@ public:
             rclcpp::shutdown();
             return;
         }
-        auto cfg = *cfg_opt;
-
-        // ── Build camera model ──────────────────────────────────────────
-        camera_ = slamforge::Camera(cfg.camera);
-
-        // ── Create tracker ──────────────────────────────────────────────
-        tracker_ = std::make_unique<slamforge::tracking::Tracker>(camera_, cfg.tracking, cfg.orb);
-
-        // ── Create local mapper ─────────────────────────────────────────
-        local_mapper_ = std::make_unique<slamforge::mapping::LocalMapper>(tracker_->GetMap(),
-                                                                          camera_, cfg.mapping);
-        tracker_->SetLocalMapper(local_mapper_.get());
-
-        // ── Create loop closer (optional) ───────────────────────────────
-        if (cfg.loop_closing.enabled) {
-            loop_closing_ = std::make_unique<slamforge::loop_closing::LoopClosing>(
-                tracker_->GetMap(), camera_, cfg.loop_closing);
-            tracker_->SetLoopClosing(loop_closing_.get());
-        }
-        local_mapper_->Start();
-        if (loop_closing_) {
-            loop_closing_->Start();
-        }
+        const slamforge::SystemConfig& cfg = *cfg_opt;
+        slam_ = std::make_unique<slamforge::System>(cfg, slamforge::ProcessingMode::kOnline);
 
         // ── Subscribers ─────────────────────────────────────────────────
         image_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
@@ -110,30 +92,28 @@ public:
         // ── Status timer ────────────────────────────────────────────────
         status_timer_ = this->create_wall_timer(5s, std::bind(&SLAMForgeNode::PublishStatus, this));
 
-        // Open output trajectory file
-        traj_file_.open(output_trajectory_);
-        if (traj_file_.is_open()) {
-            RCLCPP_INFO(this->get_logger(), "Writing trajectory to: %s",
-                        output_trajectory_.c_str());
-        }
-
         RCLCPP_INFO(this->get_logger(), "SLAMForge ROS2 node started");
         RCLCPP_INFO(this->get_logger(), "  Camera: %dx%d fx=%.2f", cfg.camera.width,
                     cfg.camera.height, cfg.camera.fx);
     }
 
     ~SLAMForgeNode() override {
-        if (loop_closing_) {
-            loop_closing_->Stop();
-            if (tracker_) {
-                tracker_->SetLoopClosing(nullptr);
-            }
+        if (!slam_) {
+            return;
         }
-        if (local_mapper_) {
-            local_mapper_->Stop();
+        slam_->Shutdown();
+        if (output_trajectory_.empty()) {
+            return;
         }
-        if (traj_file_.is_open()) {
-            traj_file_.close();
+        std::ofstream trajectory_file(output_trajectory_);
+        if (trajectory_file &&
+            slamforge::io::WriteTrajectory(trajectory_file, slam_->Trajectory(),
+                                           slamforge::io::TrajectoryFormat::kTum)) {
+            RCLCPP_INFO(this->get_logger(), "Trajectory written to: %s",
+                        output_trajectory_.c_str());
+        } else {
+            RCLCPP_ERROR(this->get_logger(), "Failed to write trajectory to: %s",
+                         output_trajectory_.c_str());
         }
     }
 
@@ -153,7 +133,7 @@ private:
         double timestamp = msg->header.stamp.sec + msg->header.stamp.nanosec * 1e-9;
 
         // Track
-        auto pose_opt = tracker_->Track(cv_ptr->image, timestamp);
+        auto pose_opt = slam_->TrackMonocular(cv_ptr->image, timestamp);
 
         if (pose_opt) {
             // Publish pose
@@ -163,9 +143,6 @@ private:
             if (publish_tf_) {
                 PublishTF(*pose_opt, msg->header.stamp);
             }
-
-            // Write trajectory
-            WriteTrajectory(*pose_opt, timestamp);
 
             // Periodically publish map cloud and keyframe markers
             frame_count_++;
@@ -229,7 +206,7 @@ private:
         msg.header.stamp = stamp;
         msg.header.frame_id = odom_frame_;
 
-        auto points = tracker_->GetMap().GetAllMapPoints();
+        auto points = slam_->GetMap().GetAllMapPoints();
         msg.width = points.size();
         msg.height = 1;
         msg.is_dense = false;
@@ -272,7 +249,7 @@ private:
         msg.color.b = 0.0;
         msg.color.a = 0.7;
 
-        auto keyframes = tracker_->GetMap().GetAllKeyFrames();
+        auto keyframes = slam_->GetMap().GetAllKeyFrames();
         msg.points.reserve(keyframes.size() * 8);
 
         for (const auto& kf : keyframes) {
@@ -309,23 +286,9 @@ private:
         kf_marker_pub_->publish(msg);
     }
 
-    /// @brief Write a pose to the TUM trajectory file.
-    void WriteTrajectory(const slamforge::SE3& Tcw, double timestamp) {
-        if (!traj_file_.is_open())
-            return;
-
-        slamforge::SE3 Twc = Tcw.inverse();
-        slamforge::Pose p = slamforge::Pose::FromSE3(Twc);
-
-        traj_file_ << std::fixed << std::setprecision(9) << timestamp << " " << p.position.x()
-                   << " " << p.position.y() << " " << p.position.z() << " " << p.orientation.x()
-                   << " " << p.orientation.y() << " " << p.orientation.z() << " "
-                   << p.orientation.w() << "\n";
-    }
-
     /// @brief Periodic status logging.
     void PublishStatus() {
-        auto state = tracker_->State();
+        auto state = slam_->State();
         std::string state_str;
         switch (state) {
             case slamforge::tracking::TrackingState::NOT_INITIALIZED:
@@ -344,15 +307,12 @@ private:
 
         RCLCPP_INFO(this->get_logger(),
                     "State=%s | Frames=%d | Lost=%d | Tracked=%d | KFs=%zu | MPs=%zu",
-                    state_str.c_str(), frame_count_, lost_count_, tracker_->NumTrackedPoints(),
-                    tracker_->GetMap().KeyFrameCount(), tracker_->GetMap().MapPointCount());
+                    state_str.c_str(), frame_count_, lost_count_, slam_->NumTrackedPoints(),
+                    slam_->GetMap().KeyFrameCount(), slam_->NumMapPoints());
     }
 
-    // ── SLAMForge components ───────────────────────────────────────────────
-    slamforge::Camera camera_;
-    std::unique_ptr<slamforge::tracking::Tracker> tracker_;
-    std::unique_ptr<slamforge::mapping::LocalMapper> local_mapper_;
-    std::unique_ptr<slamforge::loop_closing::LoopClosing> loop_closing_;
+    // ── SLAMForge pipeline ─────────────────────────────────────────────────
+    std::unique_ptr<slamforge::System> slam_;
 
     // ── ROS2 communication ──────────────────────────────────────────────
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
@@ -373,7 +333,6 @@ private:
     // ── Bookkeeping ─────────────────────────────────────────────────────
     int frame_count_ = 0;
     int lost_count_ = 0;
-    std::ofstream traj_file_;
 };
 
 }  // namespace slamforge_ros
